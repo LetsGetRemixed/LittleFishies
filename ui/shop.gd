@@ -52,6 +52,10 @@ func purchase():
 	if not game.purchase(tab, selected):
 		return
 	notice = "Equipped!" if item.owned else "Yours to keep!"
+	if item.key == "boat":
+		notice = "%s is ready!" % Stock.BOATS[game.data.boat]
+		if main.lake.terrain:
+			main.lake.terrain.unlock(game.data.boat)
 	special = false
 	main.effect(false, 1.63)
 	if previewing:
@@ -223,7 +227,7 @@ func button_text(item: Dictionary) -> String:
 	elif game.data.coins < item.cost:
 		caption = "Need %d more coins" % (item.cost - game.data.coins)
 	elif tab == 0:
-		caption = "Upgrade   •   %d" % item.cost
+		caption = ("Build   •   %d" if item.key == "boat" else "Upgrade   •   %d") % item.cost
 	return caption
 
 

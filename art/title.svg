@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="684" viewBox="0 0 640 342">
+  <g stroke="#183f47" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- A little sunfish leaping over the lettering. -->
+    <g transform="rotate(14 412 83)">
+      <path fill="#f48042" d="M373 58Q385 14 432 18Q448 21 438 58Z"/>
+      <path fill="#ff9d45" d="M459 78Q482 47 503 55Q511 58 498 85Q514 106 505 115Q494 122 461 101Z"/>
+      <path fill="#ffba48" d="M326 87C334 30 430 13 473 88C451 150 343 142 326 87Z"/>
+      <path fill="#ff814b" stroke="none" d="M399 43Q411 45 419 49L415 65Q410 76 401 68Q396 62 399 43M432 56L445 67L443 79Q437 88 431 79Z"/>
+      <path fill="#fff5cf" stroke="none" d="M330 87Q339 68 355 75Q378 85 389 94Q426 116 468 88C448 143 349 138 330 87Z"/>
+      <path fill="#ffa247" d="M402 89Q437 78 431 90Q425 111 411 108Q405 106 402 89Z"/>
+      <ellipse fill="#ff8873" stroke="none" cx="382" cy="87" rx="10" ry="6"/>
+      <ellipse fill="#183f47" stroke="none" cx="370" cy="72" rx="8" ry="10"/>
+      <circle fill="#fff" stroke="none" cx="367" cy="69" r="3"/>
+      <path fill="none" stroke-width="5" d="M328 86Q343 97 350 85"/>
+      <path fill="none" stroke-width="6" stroke="#fff2b1" d="M352 59Q362 50 376 48"/>
+      <circle fill="#fff2b1" stroke="none" cx="388" cy="47" r="3"/>
+    </g>
+    <g fill="#7ce7dc" stroke-width="5">
+      <path d="M147 104Q108 104 107 86C108 66 137 78 147 104Z"/>
+      <path d="M141 120Q110 111 109 127Q114 142 141 120Z"/>
+      <path d="M150 80Q128 58 142 51Q156 48 150 80Z"/>
+      <circle cx="476" cy="34" r="11"/>
+      <circle cx="505" cy="14" r="6"/>
+      <path d="M180 314C254 285 310 323 352 313Q410 296 456 312Q406 311 362 329C308 346 267 300 180 314Z"/>
+    </g>
+    <g fill="#ffdc68" stroke-width="5">
+      <path d="M65 113Q70 138 89 141Q71 146 65 169Q60 147 42 141Q60 137 65 113Z"/>
+      <path d="M572 80Q576 106 598 112Q576 118 572 144Q567 118 546 112Q566 106 572 80Z"/>
+      <path d="M600 164Q602 178 613 181Q602 185 600 198Q597 185 587 181Q597 178 600 164Z"/>
+    </g>
+  </g>
+</svg>

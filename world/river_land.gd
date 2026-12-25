@@ -14,6 +14,10 @@ func at(s:float, offset:=0., y:=0.) -> Vector3:
 	return Vector3(River.center(s)+offset,y,-s)
 
 func build(level:int):
+	var coast := preload("res://world/horizon.gd").new()
+	add_child(coast)
+	coast.rotation.y = PI
+	coast.setup_coast()
 	var mill := Mill.new()
 	add_child(mill)
 	mill.position = at(61,-6)
@@ -93,7 +97,7 @@ func section(index:int) -> Node3D:
 						mound(ridge+Vector3(0,21+k%2,k*3),Vector3(5,2.2,4.25),"ffeacc",7)
 					clouds = false
 	for a in River.ISLANDS:
-		if a[0] < first or a[0] >= first+27 or a[0] in [9,61]: continue
+		if a[0] < first or a[0] >= first+27 or a == River.COTTAGE_ISLAND or a[0] == 61: continue
 		var p := at(a[0],a[1])
 		if a[0]==141:
 			isle(p,4.6,0)
@@ -113,13 +117,23 @@ func section(index:int) -> Node3D:
 	for s in River.BRIDGES:
 		if s>=first and s<first+27: bridge(s)
 	if index==9: arch(246)
-	if index==-1 or index==15:
-		var s := River.START if index==-1 else River.END
+	if index==-1:
+		# A line of harbor floats marks the safe limit, with a view out to sea.
+		for j in range(-6,7):
+			var p := at(River.START,j*River.width(River.START)/6.)
+			if Vector2(p.x,p.z).distance_to(River.cottage_point()) < River.COTTAGE_ISLAND[2] + 1.0:
+				continue
+			band(p-Vector3.UP*.22,.26,.26,.5,"bf5143")
+			band(p+Vector3.UP*.28,.26,.17,.2,"fff2cf")
+			band(p+Vector3.UP*.48,.17,.05,.14,"e67138")
+		isle(at(-23,-12),7,7)
+		isle(at(-25,18),7,7)
+	elif index==15:
 		for j in range(-9,10):
-			var p := at(s,j*3,0)+Vector3(0,0,3 if index==-1 else -3)
-			mound(p,Vector3(4.3,3 if index==-1 else 10,3.5),ROCK[zone])
-			pine(p+Vector3.UP*(2 if index==-1 else 8),rng.randf_range(4.6,10.))
-		if index==15: waterfall()
+			var p := at(River.END,j*3,0)+Vector3(0,0,-3)
+			mound(p,Vector3(4.3,10,3.5),ROCK[zone])
+			pine(p+Vector3.UP*8,rng.randf_range(4.6,10.))
+		waterfall()
 	bake()
 	return get_child(-1)
 

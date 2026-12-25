@@ -102,6 +102,7 @@ func run():
 	var main = load("res://main.tscn").instantiate()
 	main.tests = true
 	root.add_child(main)
+	main.open("water")
 	for i in range(8):
 		await process_frame
 	var g: Progress = main.game

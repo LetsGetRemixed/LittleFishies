@@ -3,6 +3,7 @@ extends Node3D
 const River = preload("res://world/river.gd")
 const RiverLand = preload("res://world/river_land.gd")
 const SEAT := Vector3(-1.42,0,0)
+const FISHING_FOV := 39.0
 var rig := Node3D.new()
 var river := River.new()
 var terrain: RiverLand
@@ -11,6 +12,8 @@ var blend := 0.
 var framing := 0.
 var view_yaw := 0.
 var clearance := 1.
+var has_ducklings := false
+var flock_view := 0.
 var ripples := [Vector3(0,0,1),Vector3(0,0,1)]
 var spray := []
 var cast_count := 0
@@ -23,6 +26,12 @@ const SKY_TOP := ["55bcf4", "79bbe4", "7075ca", "141d60"]
 const SKY_EDGE := ["ffeec2", "ffdaaf", "ffc5cc", "7e70cf"]
 const DEEP := ["087f93", "117597", "355ca2", "253974"]
 const SHORE := ["6de5d4", "80e6cf", "76e1f3", "9698fe"]
+const ZONE_FADE_SECONDS := 2.6
+# One weight per zone, so a change of course can start from the visible sky.
+var zone_mix := Vector4.ZERO
+var fade_from := Vector4.ZERO
+var fade_to := Vector4.ZERO
+var fade_progress := 1.0
 var camera := Camera3D.new()
 var mirror := Camera3D.new()
 var env := Environment.new()
@@ -43,6 +52,8 @@ var cast := 0.0
 var target := Vector3(2.7, 0.07, 0.25)
 var bite := false
 var home := false
+var home_view := 0
+var home_tween: Tween
 var area := -1
 var glitter := []
 var swimmers := []
@@ -165,9 +176,9 @@ func dress(data: Dictionary, preview := false):
 	)
 	skiff.visible = not home
 	skiff.position = SEAT
-	skiff.rotation.y = -0.17
+	skiff.rotation.y = River.SEAT_YAW
 	if not home:
-		camera.fov = 25 if preview else 39
+		camera.fov = 25 if preview else FISHING_FOV
 		camera.position = Vector3(-1.12 if preview else 0.0,3.63,10)
 		camera.rotation.y = 0
 		camera.rotation.x = deg_to_rad(-13.1 if preview else -8.36)
@@ -179,9 +190,30 @@ func sync_camera():
 	mirror.rotation = Vector3(-camera.rotation.x,rig.rotation.y+camera.rotation.y,0)
 	mirror.fov = camera.fov
 
-func refresh(data:Dictionary, at_home:bool):
+
+func title_view(data: Dictionary):
+	# Stage the player's boat at Willow Cove without moving their saved mooring.
+	var scene := data.duplicate()
+	scene.merge({"zone": 0, "mooring": {}, "casts": 0}, true)
+	refresh(scene, false, true)
+	glide_from_title(0.0, 0)
+
+
+func glide_from_title(t: float, casts: int):
+	camera.position.x = lerpf(.70, 0.0, t)
+	camera.fov = lerpf(37.5, FISHING_FOV, t)
+	if casts > 6 or t == 1.0:
+		set_time(lerpf(6.0, casts, t) if casts > 6 else casts)
+	sync_camera()
+
+
+func refresh(data: Dictionary, at_home: bool, instant_sky := false):
+	if home_tween:
+		home_tween.kill()
+	if not at_home:
+		home_view = 0
 	home = at_home
-	area = 0 if home else data.zone
+	set_zone(0 if home else data.zone, data.casts, instant_sky)
 	afloat = not home and not data.mooring.is_empty()
 	if land:
 		land.queue_free()
@@ -209,74 +241,163 @@ func refresh(data:Dictionary, at_home:bool):
 		land = Land.new()
 		add_child(land)
 		land.setup(area, home)
+		if area == 0:
+			var coast := preload("res://world/horizon.gd").new()
+			land.add_child(coast)
+			coast.setup_coast(false, not home)
 	dress(data)
 	if area == 0 or afloat:
 		cottage = Cottage.new()
 		add_child(cottage)
-		cottage.setup(data.house, data.palette, data.garden)
-		cottage.position = Vector3(3.25, 0, -3.7) if home else Vector3(-10.55, 0, -15)
-		if afloat:
-			cottage.position = terrain.at(9,-11)
-		cottage.rotation.y = -.38 if home else .34
+		cottage.setup(
+			data.house,
+			data.palette,
+			data.garden,
+			data.get("home", []).filter(func(key): return not data.get("hidden_decor", []).has(key)),
+			data.get("nursery", 0),
+			data.get("dock", 0)
+		)
+		if home:
+			cottage.position = Vector3(3.55, 0, -4.3)
+			cottage.rotation.y = -.38
+		else:
+			var site := River.cottage_point()
+			cottage.position = Vector3(site.x, 0, site.y)
+			cottage.rotation.y = River.COTTAGE_YAW
+			if not afloat:
+				# The title and dock use boat-local coordinates looking out to sea.
+				var cove := fishing_frame(River.launch_point(0), River.COVE_HEADING)
+				cottage.transform = cove.inverse() * cottage.transform
 	if home:
-		camera.fov = 38
-		camera.position = Vector3(0,6.1,12)
-		camera.rotation.x = deg_to_rad(-14.1)
+		if data.mooring.get("docked", false):
+			cottage.tie_boat()
+			skiff.moor()
+			skiff.position = cottage.transform * River.BERTH
+			skiff.rotation.y = cottage.rotation.y
+			skiff.show()
+		cottage.light_windows(smoothstep(6.,12.,data.casts))
+		frame_home(home_view,true)
 	if afloat:
 		follow(0.)
 	sync_camera()
-	set_time(data.casts)
 	cast = 0
 	pull = 0
 	bite = false
 
-func set_time(casts: int):
-	cast_count = casts
-	water.set_shader_parameter("deep", Color(DEEP[area]))
-	water.set_shader_parameter("shore", Color(SHORE[area]))
-	var evening := smoothstep(6, 12, casts)
-	sky_mat.set_shader_parameter("area", area)
-	if area == 3:
-		evening *= .26
-	var color := Color(SKY_EDGE[area]).lerp(Color("ff9d80"), evening)
-	sky_mat.set_shader_parameter("upper", Color(SKY_TOP[area]).lerp(Color("7466b3"), evening))
+
+func push_off():
+	river.rowing = true
+	river.speed = 4.4
+	river.phase = .74
+	view_yaw = river.heading
+	blend = 1.
+	clearance = .15
+	follow(0.)
+	sync_camera()
+
+
+func frame_home(view:int,instant:=false):
+	home_view = view
+	var position_goal:Vector3 = [Vector3(0,8.25,13.5),Vector3(-1.17,5.06,10.9),Vector3(3.72,5.28,10.8)][view]
+	var pitch := deg_to_rad([-18.2,-14.1,-17.8][view])
+	var lens:float = [38.,27.,31.][view]
+	if skiff.visible and view == 0:
+		position_goal = Vector3(-1.12, 8.25, 15.45)
+		pitch = deg_to_rad(-18.8)
+		lens = 38.
+	if view==2 and not cottage.has_boathouse():
+		position_goal = Vector3(-1.17,4.42,10.1)
+		pitch = deg_to_rad(-21.)
+		lens = 28.
+	if skiff.visible and view == 2:
+		position_goal = Vector3(-1.45, 5.5, 12.8)
+		pitch = deg_to_rad(-22.)
+		lens = 30.
+	if home_tween:
+		home_tween.kill()
+	if instant:
+		camera.position = position_goal
+		camera.rotation.x = pitch
+		camera.fov = lens
+		return
+	home_tween = create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	home_tween.tween_property(camera,"position",position_goal,.63)
+	home_tween.tween_property(camera,"rotation:x",pitch,.63)
+	home_tween.tween_property(camera,"fov",lens,.63)
+
+
+func set_zone(zone: int, casts: int, instant := false):
+	if zone != area or instant:
+		fade_from = zone_mix
+		fade_to = Vector4.ZERO
+		fade_to[zone] = 1.0
+		fade_progress = 1.0 if instant or area < 0 else 0.0
+		if fade_progress == 1.0:
+			zone_mix = fade_to
+		area = zone
+	set_time(casts)
+
+
+func zone_color(palette: Array) -> Color:
+	var color := Color(0, 0, 0, 0)
+	for i in palette.size():
+		if zone_mix[i] > 0.0:
+			color += Color(palette[i]) * zone_mix[i]
+	return color
+
+
+func set_time(casts: float):
+	cast_count = roundi(casts)
+	var deep := zone_mix.w
+	var evening := smoothstep(6, 12, casts) * lerpf(1.0, .26, deep)
+	var color := zone_color(SKY_EDGE).lerp(Color("ff9d80"), evening)
+	water.set_shader_parameter("deep", zone_color(DEEP))
+	water.set_shader_parameter("shore", zone_color(SHORE))
+	sky_mat.set_shader_parameter("starlight", zone_mix.z + deep)
+	sky_mat.set_shader_parameter("aurora_strength", deep)
+	sky_mat.set_shader_parameter("upper", zone_color(SKY_TOP).lerp(Color("7466b3"), evening))
 	sky_mat.set_shader_parameter("lower", color)
-	env.ambient_light_color = Color("fff9f5").lerp(Color("cebae9"), evening)
-	env.fog_light_color = (Color("716eac") if area == 3 else Color("c6dfe9")).lerp(color, evening * 0.87)
-	sun.light_color = Color("fff3df").lerp(Color("ffa25e"), evening)
+	env.ambient_light_color = Color("fff9f5").lerp(Color("cebae9"), evening).lerp(Color("ad9dea"), deep)
+	env.fog_light_color = Color("c6dfe9").lerp(Color("716eac"), deep).lerp(color, evening * .87)
+	sun.light_color = Color("fff3df").lerp(Color("ffa25e"), evening).lerp(Color("d7caff"), deep)
 	sun.light_energy = 0.34 - 0.08 * evening
-	if area == 3:
-		sun.light_color = Color("d7caff")
-		env.ambient_light_color = Color("ad9dea")
+	env.fog_density = .004 if home else .0085
+	if home:
+		env.ambient_light_color = Color("fff6e7").lerp(Color("9198d4"),evening)
+		sun.light_color = Color("fff1d6").lerp(Color("ffbd93"),evening)
+		sun.light_energy = .306-.17*evening
 	sun.rotation_degrees.x = -49 + evening * 25
 	water.set_shader_parameter("light_tint", Color.WHITE.lerp(Color("ffc8e8"), evening))
+
+
+func fishing_frame(pos: Vector2, heading: float) -> Transform3D:
+	var frame := Basis(Vector3.UP, heading - River.SEAT_YAW)
+	return Transform3D(frame, Vector3(pos.x, 0, pos.y) - frame * SEAT)
 
 
 func follow(dt:float):
 	var desired := river.heading if river.rowing else framing
 	view_yaw = lerp_angle(view_yaw,desired,1.-exp(-dt*8.))
-	var pivot := Vector3(river.pos.x,0,river.pos.y)
-	var frame := Basis(Vector3.UP,view_yaw+.17)
-	rig.transform = Transform3D(frame,pivot-frame*SEAT)
+	rig.transform = fishing_frame(river.pos, view_yaw)
 	if previewing or (blend == 0. and not river.rowing):
 		return
 	var u := smoothstep(0.,1.,blend)
-	var yaw := (-PI/2-.17+river.orbit)*u
-	var offset := Vector2.from_angle(PI/2-yaw-view_yaw-.17)
+	var yaw := (-PI/2+River.SEAT_YAW+river.orbit)*u
+	var offset := Vector2.from_angle(PI/2-yaw-view_yaw+River.SEAT_YAW)
 	var space := 1.
 	for i in range(2,10):
-		if River.gap(river.pos+offset*i)<1.7:
+		if river.gap(river.pos+offset*i)<1.7:
 			space = i/10.
 			break
 	clearance = lerpf(clearance,space,1.-exp(-dt*9.))
-	var dist := lerpf(4.25,8.3,clearance)
-	var height := 4.7
-	var chase := SEAT+Vector3(sin(yaw)*dist,height,cos(yaw)*dist)
+	flock_view = move_toward(flock_view, 1. if has_ducklings else 0., dt*1.6)
+	var dist := lerpf(4.25,8.3,clearance) + .85 * flock_view * clearance
+	var height := 4.7 + 1.55 * flock_view
 	camera.position = Vector3(0,3.63,10).lerp(SEAT+Vector3(0,3.63,10),u)
 	camera.position += Vector3(sin(yaw)*dist,(height-3.63)*u,cos(yaw)*dist-dist)
 	camera.position.z += (dist-10.)*u
-	camera.rotation = Vector3(lerpf(deg_to_rad(-8.36),-atan2(height-.95,dist)+.102,u),yaw,0)
-	camera.fov = lerpf(39.,49.+(1.-clearance)*9.,u)
+	camera.rotation = Vector3(lerpf(deg_to_rad(-8.36),-atan2(height-.95,dist)+.102-.128*flock_view,u),yaw,0)
+	camera.fov = lerpf(39.,49.+(1.-clearance)*9.+6.*flock_view,u)
 
 func oar_spray(dt:float):
 	for side in 2:
@@ -299,6 +420,10 @@ func oar_spray(dt:float):
 func _process(delta):
 	if not skiff:
 		return
+	if fade_progress < 1.0:
+		fade_progress = minf(1.0, fade_progress + delta / ZONE_FADE_SECONDS)
+		zone_mix = fade_from.lerp(fade_to, smoothstep(0.0, 1.0, fade_progress))
+		set_time(cast_count)
 	clock += delta
 	var t := clock
 	if afloat:
@@ -308,15 +433,16 @@ func _process(delta):
 	water.set_shader_parameter("cruising",blend)
 	water.set_shader_parameter("speed",river.speed/7.)
 	water.set_shader_parameter("yaw",rig.rotation.y+skiff.rotation.y)
-	water.set_shader_parameter("hull",Vector2(skiff.global_position.x,skiff.global_position.z) if not home else Vector2(80,80))
+	water.set_shader_parameter("hull",Vector2(skiff.global_position.x,skiff.global_position.z) if skiff.is_visible_in_tree() else Vector2(80,80))
 	if afloat:
 		water.set_shader_parameter("shoal",River.location(river.nearest))
 	oar_spray(delta)
 	skiff.position.y = sin(t * 1.8) * .031
 	skiff.rotation.z = sin(t * 1.5) * .013
 	skiff.rotation.x = cos(t * 1.92) * .027
-	skiff.pose(pull)
-	skiff.row(river.phase, river.power.x, river.power.y, smoothstep(0.,1.,blend))
+	if not home:
+		skiff.pose(pull)
+		skiff.row(river.phase, river.power.x, river.power.y, smoothstep(0.,1.,blend))
 	skiff.animate_pal(t, bite)
 	line.visible = not home and blend < .24
 	bob.visible = line.visible

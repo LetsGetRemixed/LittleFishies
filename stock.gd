@@ -24,6 +24,14 @@ const REQUIREMENTS = {
 	"seal": {"metric": "four", "goal": 10, "text": "Earn 4+ stars on 10 species"},
 	"penguin": {"metric": "deep", "goal": 10, "text": "Discover 10 Starfall Deep species"}
 }
+const HOME := [
+	["herbs", "Herb pots", 45, "Glazed pots • +1 berry per harvest"],
+	["lamps", "Path lanterns", 85, "Copper lights along the path"],
+	["chimes", "Wind chimes", 110, "Sea glass sways under the eaves"],
+	["bath", "Birdbath", 160, "A stone bath for a little bluebird"],
+	["vane", "Weather vane", 210, "A golden fish turns in the wind"],
+	["beds", "Extra berry bed", 340, "Raised bed • +2 berries per harvest"]
+]
 const ITEMS = [
 	[],
 	[
@@ -82,3 +90,10 @@ static func index_of(tab: int, key: String) -> int:
 		if ITEMS[tab][n][0] == key:
 			return n
 	return 0
+
+
+static func home_item(key: String) -> Dictionary:
+	for row in HOME:
+		if row[0] == key:
+			return {"key": row[0], "name": row[1], "price": row[2], "description": row[3]}
+	return {}

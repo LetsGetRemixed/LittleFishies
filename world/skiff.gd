@@ -89,6 +89,12 @@ func setup(boat: int, rod: int, outfit := "yellow", pal := "solo") -> void:
 	_brush = null
 
 
+func moor() -> void:
+	# Leave the player's own hull, gear and buddy at the pier.
+	for part in [_legs, _chest, _head, _rod] + _upper + _fore + _hands + _oars:
+		part.hide()
+
+
 func pose(pull: float) -> void:
 	_lift = .56 * pull
 	if _blend == 0.:

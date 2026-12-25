@@ -111,6 +111,48 @@ func portrait(p: Node, id: int, x: float, y: float, w: float, h: float, hidden_f
 	return c
 
 
+func knob(color: Color, dim := 22) -> ImageTexture:
+	var img := Image.create(dim, dim, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var r := dim * 0.5
+	var inner := r - 1.0
+	for y in dim:
+		for x in dim:
+			if Vector2(x + 0.5 - r, y + 0.5 - r).length() <= inner:
+				img.set_pixel(x, y, color)
+	return ImageTexture.create_from_image(img)
+
+
+func slider(
+	p: Node,
+	x: float,
+	y: float,
+	w: float,
+	h: float,
+	value: float,
+	changed: Callable
+) -> HSlider:
+	var s: HSlider = place(p, HSlider.new(), x, y, w, h)
+	s.mouse_filter = MOUSE_FILTER_STOP
+	s.focus_mode = FOCUS_ALL
+	s.min_value = 0
+	s.max_value = 100
+	s.step = 1
+	s.value = value
+	s.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	var track := style(SAND, 8, 2, INK)
+	track.content_margin_top = 6
+	track.content_margin_bottom = 6
+	s.add_theme_stylebox_override("slider", track)
+	s.add_theme_stylebox_override("grabber_area", style(SEA, 8))
+	s.add_theme_stylebox_override("grabber_area_highlight", style(SEA.lightened(.12), 8))
+	s.add_theme_icon_override("grabber", knob(INK))
+	s.add_theme_icon_override("grabber_highlight", knob(Color("95502b")))
+	if changed.is_valid():
+		s.value_changed.connect(changed)
+	return s
+
+
 func button(
 	p: Node,
 	caption: String,

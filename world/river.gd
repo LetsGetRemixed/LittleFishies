@@ -1,4 +1,5 @@
 extends RefCounted
+const Route = preload("res://world/river_route.gd")
 
 # Chart coordinates are world X,Z. Upstream is negative Z.
 const LENGTH := 108.0
@@ -10,15 +11,29 @@ const HOLES := [
 	["Coral Gate", 237, 1], ["Lantern Reach", 268, -4], ["Orchid Lagoon", 305, 6],
 	["Amethyst Pass", 348, 4], ["Starlight Sound", 375, -5], ["Aurora Falls", 413, 0]
 ]
+# The title looks downstream. The cottage is to the left of the sea channel
+# in that view, on the positive-X side of the harbor floats.
+const COTTAGE_ISLAND := [START, 11.0, 5.3]
+const COTTAGE_YAW := PI + .34
+const SEAT_YAW := -.17
+const COVE_HEADING := PI + SEAT_YAW
+const PIER_BASE := Vector3(-.85, 0, 4.0)
+const PIER_END := PIER_BASE + Vector3.BACK * 2.11
+const BERTH_OFFSET := 1.58
+const BERTH := PIER_END + Vector3.BACK * BERTH_OFFSET
+const DOCK_RANGE := 5.6
 # Distance, lateral displacement and radius. Wider pools split around the larger islands.
 const ISLANDS := [
-	[9,-11,5.3], [61,-6,5.6], [83,-5,4.6], [90,13,3.2],
+	COTTAGE_ISLAND, [61,-6,5.6], [83,-5,4.6], [90,13,3.2],
 	[141,-7,4.6], [166,10,3.7], [194,4,5.9], [202,-14,3.4],
 	[247,-10,4], [275,6,4], [302,-5,5.2], [310,13,3.2],
 	[355,-6,4.6], [383,5,5.4], [409,-14,4.8], [417,13,4.2]
 ]
 const BRIDGES := [27, 167, 274, 380]
 const RADIUS := 7.5
+const SLIP_RADIUS := 1.65
+const CLEARANCE := 3.3
+var slip := Vector2.INF
 var pos := Vector2.ZERO
 var heading := PI/2
 var speed := 0.0
@@ -32,37 +47,99 @@ var orbit := 0.0
 var rowing := false
 var dirty := false
 var autosave := 0.0
+var route := Route.new()
+var course := PackedVector2Array()
+var objective := Vector2.INF
+var objective_name := ""
+var waypoint := -1:
+	set(value):
+		waypoint = value
+		objective = Vector2.INF
+		objective_name = ""
+		course.clear()
+
+func bearing_point() -> Vector2:
+	var destination := location(waypoint) if waypoint >= 0 else objective
+	# Sample a few metres ahead, refreshing the path as the boat moves.
+	if course.is_empty() or pos.distance_to(course[0]) > 2.:
+		course = route.plot(self,destination)
+	for point_on_route in course:
+		if pos.distance_to(point_on_route) > 7.:
+			return point_on_route
+	return destination
 
 static func center(s:float) -> float:
 	return 10.0*sin(s*.042) - 4.0*sin(s*.083)
 
 static func width(s:float) -> float:
-	return 16.8 + 4.0*cos((s-2)*TAU/54) + 2.6*sin(s*.1)
+	var span := 16.8 + 4.0*cos((s-2)*TAU/54) + 2.6*sin(s*.1)
+	# Leave a pocket of water between the cottage and the bank at the mouth.
+	return span + 8.5 * smoothstep(0., 12., -s) * smoothstep(-27., -16., s)
 
 static func point(s:float, offset:=0.0) -> Vector2:
 	return Vector2(center(s)+offset,-s)
 
+static func cottage_point() -> Vector2:
+	return point(COTTAGE_ISLAND[0], COTTAGE_ISLAND[1])
+
+static func pier_point(beyond := 0.0) -> Vector2:
+	return cottage_point() + Vector2(PIER_END.x, PIER_END.z + beyond).rotated(-COTTAGE_YAW)
+
+func can_dock() -> bool:
+	# The hull stops short of the planks. Accept an approach from either side.
+	if pos.distance_to(pier_point()) <= DOCK_RANGE:
+		return true
+	# An upgraded boathouse has a second approach. Leave the sea channel open.
+	return slip != Vector2.INF and pos.x > 1.5 and pos.distance_to(slip) <= 6.5
+
+func tie_up(d: Dictionary):
+	waypoint = -1
+	rowing = false
+	stop()
+	# Store a clear launch position, facing away from the ladder and out to water.
+	pos = pier_point(3.55)
+	heading = PI/2 + .12
+	find_spot()
+	record(d)
+	d.mooring.docked = true
+
 static func location(i:int) -> Vector2:
 	return point(HOLES[i][1], HOLES[i][2])
+
+static func launch_point(zone:int) -> Vector2:
+	return point(zone*LENGTH+2.0)
 
 static func zone_at(p:Vector2) -> int:
 	return clampi(floori(-p.y/LENGTH),0,3)
 
-static func gap(p:Vector2) -> float:
+func gap(p:Vector2) -> float:
 	var s := -p.y
 	var distance := minf(minf(s-START,END-s),width(s)-absf(p.x-center(s)))
 	for a in ISLANDS:
 		if absf(s-a[0]) < 16:
 			distance = minf(distance, p.distance_to(point(a[0],a[1])) - a[2])
-	return distance
+	return minf(distance, p.distance_to(slip)-SLIP_RADIUS)
 
 func launch(d:Dictionary):
+	course.clear()
 	if d.mooring.is_empty():
-		pos = point(d.zone*LENGTH+2.0)
+		pos = launch_point(d.zone)
 		heading = PI/2
 	else:
 		pos = d.mooring.position
 		heading = d.mooring.heading
+	slip = Vector2.INF
+	if d.get("dock", 0) >= 2:
+		slip = cottage_point() + Vector2(4.48, 3.94).rotated(-COTTAGE_YAW)
+	# An older save or a newly built boathouse can put a mooring on land.
+	# Move just far enough toward the launch to clear both footprints.
+	if (
+		pos.distance_to(cottage_point()) < COTTAGE_ISLAND[2] + CLEARANCE
+		or pos.distance_to(slip) < SLIP_RADIUS + CLEARANCE
+	):
+		var launch_pos := launch_point(0)
+		while gap(pos) < CLEARANCE and pos != launch_pos:
+			pos = pos.move_toward(launch_pos, .25)
 	find_spot()
 	stop()
 
@@ -89,6 +166,9 @@ func find_spot():
 
 # Choose an open line of sight behind the boat and a clear casting lane to its right.
 func fishing_heading() -> float:
+	# Anchoring back at the launch restores the same seaward view as the title.
+	if pos.distance_to(launch_point(0)) < 3.0:
+		return COVE_HEADING
 	var chosen := heading
 	var best := -INF
 	for i in range(24):
@@ -121,7 +201,7 @@ func advance(dt:float, throttle:float, steer:float, level:int):
 	blocked = level < 3 and -trial.y >= gate-15
 	trial.y = maxf(trial.y,-gate+2.4)
 	# Slide along banks and round outcrops, keeping enough space for a turn in place.
-	var margin := 3.3
+	var margin := CLEARANCE
 	for i in range(3):
 		var dist := gap(trial)
 		if dist >= margin:

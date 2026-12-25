@@ -12,7 +12,7 @@ func setup(area: int, home: bool):
 	rng.seed = 399 + area
 	surface = SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in range(3):
+	for row in range(0 if area == 0 else 3):
 		var dist := 104.0 - row * 25
 		for i in range(-7, 8):
 			var h := rng.randf_range(6.5, 14.0) - row * 1.6
@@ -26,7 +26,7 @@ func setup(area: int, home: bool):
 					var v := p + Vector3(a * 1.8 - 8, 3.0, 10 + rng.randf_range(0, 3))
 					pine(v - Vector3.UP * .61, rng.randf_range(2.1, 4.7), true)
 	clouds = true
-	for i in range([10, 8, 5, 0][area]):
+	for i in range([0, 8, 5, 0][area]):
 		var p := Vector3(rng.randf_range(-64, 64), rng.randf_range(6.3, 12.6), -71)
 		for j in range(6):
 			var a := rng.randf_range(0.95, 2.5)
@@ -34,11 +34,12 @@ func setup(area: int, home: bool):
 	clouds = false
 	# Near wooded headlands framing open water
 	if zone != 3:
-		isle(Vector3(11.6, 0, -10.6), 4.5, 8)
+		isle(Vector3(17 if home else 11.6, 0, -10.6), 4.5, 8)
 		isle(Vector3(9, 0, -21), 5.7, 11)
 	isle(Vector3(-17.4, 0, -12), 6.5, 13)
 	isle(Vector3(-10, 0, -25), 5.5, 9)
-	isle(Vector3(4.5, 0, -32), 4.1, 5)
+	if area != 0:
+		isle(Vector3(4.5, 0, -32), 4.1, 5)
 	if area != 0 and not home:
 		if zone == 1:
 			isle(Vector3(-8.5, 0, -9.8), 4.7, 9)

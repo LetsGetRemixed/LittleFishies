@@ -2,18 +2,34 @@ extends "res://ui/paper.gd"
 
 const River = preload("res://world/river.gd")
 const RiverMap = preload("res://ui/river_map.gd")
+const Travel = preload("res://ui/travel.gd")
+const Keepsake = preload("res://ui/keepsake.gd")
+var outing_coins: Label
+var travel: Travel
 var compass:RiverMap
 var river_title:Label
 var directions:Label
 var tally:Label
+var harbor_action:Button
+var dock_action: Button
 const Progress = preload("res://progress.gd")
 const Fight = preload("res://fish/fight.gd")
 const ZONES = Progress.ZONES
 const Shop = preload("res://ui/shop.gd")
+const TitleLogo = preload("res://ui/title_logo.gd")
+const Opening = preload("res://ui/opening.gd")
+const Guide = preload("res://ui/guide.gd")
+var opening: Opening
+var lesson: Guide
 const Stock = preload("res://stock.gd")
 const BOATS = Stock.BOATS
 
 const HOUSES = ["Little Cottage", "Garden Cottage", "Porch Cottage", "Lookout Cottage"]
+const BRANCHES = [
+	["house", "Cottage", ["Berry beds & fence", "Porch & lights", "Rooftop lookout", "Cottage complete"], "+2 berries per harvest"],
+	["nursery", "Greenhouse", ["Cold frames", "Glass greenhouse", "Conservatory", "Greenhouse complete"], "+1 berry per harvest"],
+	["dock", "Harbor", ["Lantern pier", "Boathouse", "Harbor beacon", "Harbor complete"], "Lights on the water"]
+]
 var main
 var game: Progress
 var d: Dictionary
@@ -23,6 +39,9 @@ var book_zone := 0
 var shop_view: Shop
 var last_tab := 0
 var last_card := -1
+var dev_note := ""
+var wipe_armed := false
+var erase_armed := -1
 var bite_marker: Control
 var pointer: Panel
 var fill: Panel
@@ -47,8 +66,23 @@ func measures(f: Dictionary) -> String:
 
 
 func draw_menu():
+	var focused := get_viewport().gui_get_focus_owner()
+	var previous := focused.name if focused else &""
+	lesson = null
+	travel = null
+	opening = null
 	clear()
 	match main.panel:
+		"intro":
+			opening = Opening.new()
+			add_child(opening)
+			opening.start(main)
+		"title":
+			title_screen()
+		"saves":
+			saves()
+		"settings":
+			menu(true, previous)
 		"water":
 			fishing()
 		"book":
@@ -61,14 +95,25 @@ func draw_menu():
 			shop()
 		"home":
 			home()
+		"extras":
+			extras()
 		"menu":
 			menu()
+		"dev":
+			dev()
 		"caught":
 			caught()
 		"lost":
 			var p = window("It slipped away!", "bobber", 610, 256, main.back)
 			label(p, main.escape_hint, 30, 92, 550, 48, 22)
 			button(p, "Got it", 185, 161, 240, 56, main.back, GOLD)
+	if main.panel == "water" and main.stage == "idle":
+		check_voyage()
+	var topic: String = main.panel
+	if main.panel == "water":
+		topic = "row" if main.river.rowing else ("cast" if main.stage=="idle" else main.stage)
+	if topic != "settings" and needs_lesson(topic):
+		teach(topic)
 	if game.save_failed:
 		label(
 			self,
@@ -83,6 +128,63 @@ func draw_menu():
 			HORIZONTAL_ALIGNMENT_CENTER,
 			6
 		)
+
+
+func needs_lesson(id:String) -> bool:
+	return Guide.PAGES.has(id) and d.story.get("tips",false) and not d.story.seen.has(id)
+
+
+func mark_seen(id:String):
+	if not d.story.seen.has(id):
+		d.story.seen.append(id)
+	game.save()
+
+
+func teach(id:String, manual:=false):
+	lesson = Guide.new()
+	add_child(lesson)
+	lesson.setup(self,id,manual)
+
+
+func check_voyage():
+	if d.zone == 0 or d.story.get("voyage",true):
+		return
+	d.story.voyage = true
+	game.save()
+	var p := box(self,437,135,566,106,CREAM,27,3,INK,4)
+	icon(p,"map",18,17,72)
+	label(p,"My first voyage",95,8,450,44,32,INK,true)
+	label(p,"The open sea! Now for that big fish.",90,54,455,38,21,TEAL)
+	var tween := p.create_tween()
+	tween.tween_interval(4.)
+	tween.tween_property(p,"modulate:a",0.,.45)
+	tween.tween_callback(p.queue_free)
+
+
+func boat_goal():
+	if d.story.get("voyage",true) or d.zone != 0:
+		return
+	var cost:int = Progress.COSTS.boat[0]
+	var ready:bool = d.coins >= cost
+	var headline := "Build the Tide Runner" if d.boat==0 else "Set sail for the open sea"
+	var note := "%d / %d coins" % [d.coins,cost]
+	if ready: note = "Ready at Pip’s shop"
+	if d.boat>0: note = "Travel to Sunset Shoals"
+	var b := button(self,"",1034,112,293,82,open_goal,CREAM,18,23)
+	icon(b,"map" if d.boat>0 else "coin",12,16,49)
+	label(b,headline,60,8,221,32,21,INK,true)
+	label(b,note,60,38,221,27,16,TEAL)
+	box(b,78,66,182,7,SAND,4)
+	box(b,78,66,182*(1. if d.boat>0 else clampf(float(d.coins)/cost,0.,1.)),7,SEA,4)
+
+
+func open_goal():
+	if d.boat>0:
+		main.open("map")
+	else:
+		last_tab = Stock.GEAR
+		last_card = 3
+		main.open("shop")
 
 
 func show_unlocks(items: Array[Dictionary]):
@@ -127,12 +229,38 @@ func nav(symbol: String, title: String, x: int, key: String):
 		label(b, num, 78 - w * .5, -9, w, 32, 19, INK, true)
 
 
+func journal_button(x: int, y: int):
+	var b := button(self, "", x, y, 187, 56, main.show_journal, CREAM, 21, 25)
+	var pic := Keepsake.new()
+	pic.kind = 12
+	place(b, pic, 6, 1, 53, 53)
+	label(b, "Journal", 60, 1, 84, 53, 23, INK, true)
+	box(b, 146, 12, 30, 31, SAND, 9, 2, INK)
+	label(b, "J", 146, 12, 30, 31, 17, INK, true)
+	b.tooltip_text = "Rescue ducklings and hunt for treasure"
+	for z in 4:
+		if main.outings.record(z).bottle:
+			box(b, 165, -4, 23, 23, CORAL, 12, 2, INK)
+			break
+
+
+func outing_notice(text: String):
+	var card := box(self, 495, 133, 450, 55, CREAM, 26, 3, INK, 4)
+	label(card, text, 4, 0, 442, 55, 23, TEAL, true)
+	outing_coins.text = str(d.coins)
+	var fx := card.create_tween()
+	fx.tween_interval(2.4)
+	fx.tween_property(card, "modulate:a", 0., .4)
+	fx.tween_callback(card.queue_free)
+
+
 func rowing():
 	var frame = box(self,32,28,212,248,CREAM,20,3,INK,4)
 	var clip = box(frame,11,11,190,190,TEAL,2)
 	clip.clip_contents = true
 	compass = RiverMap.new()
 	compass.river = main.river
+	compass.outings = main.outings
 	compass.d = d
 	place(clip,compass,2,2,186,186)
 	box(frame,17,17,27,27,CREAM,14,2,INK)
@@ -141,8 +269,11 @@ func rowing():
 	river_title = label(self,"",420,20,600,60,43,PAPER,true,HORIZONTAL_ALIGNMENT_CENTER,8)
 	directions = label(self,"",320,78,800,39,23,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,6)
 	coin(self,d.coins,1193,32)
+	outing_coins = get_child(-1)
+	journal_button(45, 291)
 	var settings = button(self,"",1350,32,58,57,go("menu"),CREAM,20,27)
 	icon(settings,"menu",12,11,34)
+	dev_chip(1350, 98)
 	nav("map","Travel",36,"M")
 	var hints = box(self,139,687,381,73,Color("21454dce"),20)
 	label(hints,"W / S   Row      A / D   Steer",0,3,381,34,21,PAPER,true)
@@ -153,14 +284,42 @@ func rowing():
 	label(cast,"Fish here",60,0,121,77,28,INK,true)
 	box(cast,183,22,61,33,Color("ffeba6"),10,2,INK)
 	label(cast,"SPACE",183,22,61,33,14)
+	harbor_action = button(self, "Sail to Sunset Shoals" if d.boat > 0 else "Visit Pip’s shop",
+		568,690,304,66,leave_harbor,GOLD,24,28)
+	dock_action = button(self, "", 553, 686, 334, 74, main.dock_home, SEA, 24, 32)
+	icon(dock_action, "home", 14, 11, 52)
+	label(dock_action, "Dock & go home", 67, 0, 206, 74, 26, INK, true)
+	box(dock_action, 276, 18, 39, 38, CREAM, 11, 2, INK)
+	label(dock_action, "E", 276, 18, 39, 38, 21, INK, true)
 	update_river()
+
+func leave_harbor():
+	if d.boat > 0:
+		main.anchor()
+		main.sail(1)
+	else:
+		open_goal()
 
 func update_river():
 	var r:River = main.river
 	compass.queue_redraw()
 	tally.text = "%d / 12 fishing holes" % d.explored.size()
 	river_title.text = River.HOLES[r.spot][0] if r.spot >= 0 else ZONES[d.zone]
-	if r.blocked and d.boat < 3:
+	dock_action.visible = main.can_dock()
+	harbor_action.visible = not dock_action.visible and r.pos.y > 3.5 and sin(r.heading)<-.3
+	if dock_action.visible:
+		river_title.text = "Cottage pier"
+		directions.text = "Welcome home!" if sin(r.heading) < 0 else "Willow Cove"
+	elif r.waypoint >= 0 or r.objective != Vector2.INF:
+		var delta := r.bearing_point() - r.pos
+		var angle := angle_difference(-r.heading, delta.angle())
+		var turn := "Straight ahead" if absf(angle) < .19 else ("Steer left" if angle < 0 else "Steer right")
+		var meters := roundi(River.Route.distance(r.course))
+		var goal: String = River.HOLES[r.waypoint][0] if r.waypoint >= 0 else r.objective_name
+		directions.text = "%s   •   %d m   •   %s" % [goal, meters, turn]
+	elif harbor_action.visible:
+		directions.text = "The open sea   •   Sunset Shoals" if d.boat>0 else "Build the Tide Runner to sail out to sea"
+	elif r.blocked and d.boat < 3:
 		directions.text = "Upgrade to %s at Pip’s to pass the buoys" % BOATS[d.boat+1]
 	elif r.spot >= 0:
 		directions.text = ZONES[d.zone] + "   •   Fish here for +20% value"
@@ -192,6 +351,8 @@ func fishing():
 	var settings = button(self, "", 1350, 32, 58, 57, go("menu"), CREAM, 20, 27)
 	icon(settings, "menu", 12, 11, 34)
 	settings.visible = main.stage == "idle"
+	if main.stage == "idle":
+		dev_chip(1350, 98)
 	var title:String = ZONES[d.zone]
 	if main.lake.afloat and main.river.spot >= 0:
 		title = River.HOLES[main.river.spot][0]
@@ -220,6 +381,7 @@ func fishing():
 		bait.tooltip_text = "Use one berry per cast for bigger fish and better discovery odds."
 	match main.stage:
 		"idle":
+			boat_goal()
 			if d.lure != "plain":
 				var lure := Stock.item(Stock.LURES, Stock.index_of(Stock.LURES, d.lure))
 				var equipped = button(
@@ -230,6 +392,7 @@ func fishing():
 				equipped.tooltip_text = lure.description
 			nav("book", "Book", 36, "B")
 			nav("basket", "Basket", 138, "I")
+			journal_button(245, 689)
 			nav("map", "Travel", 1119, "M")
 			nav("shop", "Shop", 1221, "S")
 			nav("home", "Home", 1323, "H")
@@ -252,6 +415,8 @@ func fishing():
 				8
 			)
 		"bite":
+			if needs_lesson("reel") and not d.relaxed:
+				label(self,"Click or press Space to hook your fish!",350,599,740,50,29,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,6)
 			bite_marker = box(self, 0, 0, 60, 67, GOLD, 30, 3, INK, 4)
 			label(bite_marker, "!", 0, -2, 60, 68, 50, INK, true)
 			action("Hook it!")
@@ -516,73 +681,9 @@ func basket():
 
 
 func chart():
-	var p = window("Travel", "map", 1110, 603, main.back)
-	label(
-		p,
-		"Your boat   •   " + BOATS[d.boat],
-		336,
-		32,
-		311,
-		44,
-		21,
-		TEAL,
-		false,
-		HORIZONTAL_ALIGNMENT_RIGHT
-	)
-	label(p,"Fishing holes   •   %d / 12" % d.explored.size(),735,31,274,45,24,TEAL,true)
-	for z in range(4):
-		var docked:bool = d.zone==z and not main.lake.afloat
-		for k in range(3):
-			var i := z*3+k
-			var known:bool = d.explored.has(i)
-			var name_text:String = River.HOLES[i][0] if known else "Undiscovered"
-			var b = button(p,name_text,740,105+z*116+k*36,329,33,main.visit.bind(i),SEA,18,13,not known)
-			if not known:
-				b.tooltip_text = "Row upstream to find this fishing hole"
-			else:
-				icon(b,"pin",12,4,25)
-				b.tooltip_text = "Return here to fish for +20% value"
-		var locked: bool = z > d.boat
-		var row = box(
-			p,
-			38,
-			105 + z * 116,
-			687,
-			105,
-			[Color("c5e7ce"), Color("ffe4b1"), Color("cbe0eb"), Color("ded6f1")][z],
-			22
-		)
-		portrait(row, [7, 89, 133, 239][z], 14, 10, 128, 85, locked)
-		label(row, ZONES[z], 157, 10, 300, 44, 30, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-		label(
-			row,
-			["Shallows", "Open sea", "Coral shelf", "Abyss"][z] + "   •   %d / 60" % game.found(z),
-			157,
-			53,
-			315,
-			38,
-			20,
-			MUTED,
-			false,
-			HORIZONTAL_ALIGNMENT_LEFT
-		)
-		if locked:
-			label(row, "Needs", 454, 17, 221, 31, 18, MUTED)
-			label(row, BOATS[z], 454, 46, 221, 35, 24, INK, true)
-		else:
-			button(
-				row,
-				"Here" if docked else "Set sail",
-				488,
-				24,
-				174,
-				57,
-				main.sail.bind(z),
-				GOLD,
-				24,
-				22,
-				docked
-			)
+	travel = Travel.new()
+	add_child(travel)
+	travel.setup(main)
 
 
 func lure_shop():
@@ -599,112 +700,196 @@ func shop():
 
 func home():
 	day()
+	journal_button(260, 37)
 	coin(self, d.coins, 1261, 30)
-	var p = box(self, 37, 136, 495, 634, CREAM, 35, 4, INK, 6)
-	icon(p, "home", 26, 22, 60)
-	label(p, HOUSES[d.house], 101, 26, 370, 55, 36, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-	label(p, "Choose a roof and shutters", 29, 97, 436, 30, 20, TEAL, false, HORIZONTAL_ALIGNMENT_LEFT)
+	var p = box(self, 37, 118, 495, 662, CREAM, 35, 4, INK, 6)
+	icon(p, "home", 26, 16, 52)
+	label(p, HOUSES[d.house], 88, 18, 380, 48, 32, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
 	for i in range(4):
 		var b = button(
 			p,
 			"",
 			30 + i * 112,
-			142,
+			72,
 			98,
-			54,
+			40,
 			main.paint.bind(i),
 			[Color("de6e52"), Color("63b6a0"), Color("6f8fc9"), Color("ef8c9e")][i],
-			20,
-			22
+			18,
+			16
 		)
 		if d.palette == i:
-			box(b, 9, 8, 80, 38, Color.TRANSPARENT, 14, 3, PAPER)
-	var price := game.cost("house")
-	var upgrade := box(p, 27, 219, 441, 112, PAPER, 21)
-	label(
-		upgrade,
-		["Berry beds & fence", "Porch & lights", "Rooftop lookout", "Fully upgraded"][d.house],
-		14,
-		13,
-		263,
-		38,
-		24,
-		INK,
-		true,
-		HORIZONTAL_ALIGNMENT_LEFT
+			box(b, 9, 6, 80, 28, Color.TRANSPARENT, 12, 3, PAPER)
+	for i in BRANCHES.size():
+		branch_card(p, 118 + i * 86, BRANCHES[i])
+	icon(p, "berry", 27, 384, 48)
+	label(p, "%d berry bait" % d.bait, 82, 386, 200, 42, 22, TEAL, true, HORIZONTAL_ALIGNMENT_LEFT)
+	button(
+		p,
+		("Pick  +%d" % game.harvest_amount()) if d.garden else "Picked",
+		300,
+		380,
+		163,
+		50,
+		main.harvest,
+		SEA,
+		22,
+		20,
+		not d.garden
 	)
+	button(p, "Cottage extras", 32, 442, 431, 46, go("extras"), SEA, 21, 20)
+	var night: bool = d.casts >= Progress.DAY_LENGTH
+	button(p, "Sleep until morning", 32, 500, 431, 50, main.sleep, GOLD, 22, 22)
+	if night:
+		label(p, "Dusk has fallen. Time to rest.", 25, 556, 445, 36, 20, TEAL)
+	else:
+		var leave := "Push off from dock" if d.mooring.get("docked", false) else "Go fishing"
+		button(p, leave, 32, 558, 431, 44, go("water"), SEA, 21, 20)
+	view_controls(p)
+
+
+func branch_card(p: Control, y: float, branch: Array):
+	var kind: String = branch[0]
+	var titles: Array = branch[2]
+	var level: int = d.get(kind, 0)
+	var price := game.cost(kind)
+	var row = box(p, 27, y, 441, 78, PAPER, 18)
+	label(row, branch[1], 12, 4, 250, 22, 15, TEAL, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(row, titles[mini(level,2)], 12, 22, 250, 28, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
 	label(
-		upgrade,
-		"+2 berries per harvest" if price >= 0 else "Nine berries per day",
-		14,
-		56,
-		269,
-		36,
-		18,
+		row,
+		branch[3] if price >= 0 else "Fully upgraded",
+		12,
+		48,
+		250,
+		24,
+		15,
 		MUTED,
 		false,
 		HORIZONTAL_ALIGNMENT_LEFT
 	)
 	if price >= 0:
-		amount(upgrade, price, 317, 4)
-		button(
-			upgrade,
-			"Upgrade",
-			277,
-			48,
-			152,
-			48,
-			main.improve.bind("house"),
-			GOLD,
-			21,
-			21,
-			d.coins < price
-		)
-	icon(p, "berry", 27, 353, 55)
-	label(p, "%d berry bait" % d.bait, 89, 358, 200, 44, 24, TEAL, true, HORIZONTAL_ALIGNMENT_LEFT)
-	button(
-		p,
-		("Pick  +%d" % (3 + d.house * 2)) if d.garden else "Picked",
-		300,
-		348,
-		163,
-		57,
-		main.harvest,
-		SEA,
-		24,
-		22,
-		not d.garden
-	)
-	label(
-		p,
-		"Berries help find bigger and new fish.\nThe garden grows back overnight.",
-		20,
-		421,
-		455,
-		65,
-		19,
-		MUTED
-	)
-	var night: bool = d.casts >= Progress.DAY_LENGTH
-	button(p, "Sleep until morning", 32, 507, 431, 54, main.sleep, GOLD, 24, 24)
-	if night:
-		label(p, "Dusk has fallen. Time to rest.", 25, 571, 445, 40, 21, TEAL)
+		amount(row, price, 275, 4)
+		button(row, "Buy", 275, 32, 148, 38, main.improve.bind(kind), GOLD, 20, 16, d.coins < price)
+
+
+func extras():
+	day()
+	coin(self,d.coins,1261,30)
+	var p := box(self,37,118,495,662,CREAM,35,4,INK,6)
+	icon(p,"home",26,14,53)
+	label(p,"Cottage extras",88,15,316,51,32,INK,true,HORIZONTAL_ALIGNMENT_LEFT)
+	var close := button(p,"",417,18,47,46,main.back,CORAL,22,22)
+	icon(close,"close",8,7,31)
+	label(p,"Hidden decorations keep their berry bonuses.",24,64,447,34,17,TEAL)
+	for i in Stock.HOME.size():
+		var key: String = Stock.HOME[i][0]
+		var item := game.extra(key)
+		var row := box(p,24,110+i*81,447,74,PAPER,18)
+		label(row,item.name,14,6,296,32,23,INK,true,HORIZONTAL_ALIGNMENT_LEFT)
+		var detail:String = item.requirement if item.locked else item.description
+		label(row,detail,14,36,303,32,16,MUTED,false,HORIZONTAL_ALIGNMENT_LEFT)
+		if item.owned:
+			var hidden:bool = d.hidden_decor.has(key)
+			button(row,"Show" if hidden else "Hide",323,14,108,45,main.toggle_decor.bind(key),SEA if hidden else SAND,21,19)
+		else:
+			var b := button(row,"",316,13,116,47,main.buy_home.bind(key),GOLD,20,19,not item.available)
+			icon(b,"coin",10,8,31)
+			label(b,str(item.price),43,0,62,47,23,MUTED if not item.available else INK,true)
+			b.tooltip_text = "Buy " + item.name if item.available else item.requirement if item.locked else "Need %d more coins" % (item.price-d.coins)
+	view_controls(p)
+
+func view_controls(p:Control):
+	label(p,"View",30,605,60,39,18,MUTED,true)
+	for i in range(3):
+		button(p,["Island","Garden","Harbor"][i],97+i*124,605,117,39,show_home_view.bind(i),SEA if i==main.lake.home_view else SAND,19,17)
+
+func show_home_view(i:int):
+	main.lake.frame_home(i)
+	draw_menu()
+
+
+func focusable(b: Control):
+	b.focus_mode = FOCUS_ALL
+	var ring := style(Color.TRANSPARENT, int(b.size.y / 2) + 7, 4, TEAL if main.panel in ["settings", "saves"] else PAPER)
+	ring.set_expand_margin_all(7)
+	b.add_theme_stylebox_override("focus", ring)
+	b.add_theme_color_override("font_focus_color", INK)
+
+
+func title_screen():
+	var logo := place(self, TitleLogo.new(), 722, 46, 640, 342) as Control
+	var drift := logo.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	drift.tween_property(logo, "position:y", 54.0, 2.2)
+	drift.tween_property(logo, "position:y", 46.0, 2.2)
+
+	var started := game.begun()
+	var play := button(self, "Continue" if started else "Play", 852, 392, 380, 82, main.enter_game, GOLD, 40, 42)
+	var files := button(self, "Save files", 872, 492, 340, 68, go("saves"), CREAM, 31, 34)
+	var settings := button(self, "Settings", 872, 576, 340, 68, go("settings"), CREAM, 31, 34)
+	var leave := button(self, "Quit", 872, 660, 340, 68, quit_game, CREAM, 31, 34)
+	icon(play, "bobber", 22, 12, 56)
+	icon(files, "saves", 22, 13, 42)
+	icon(settings, "settings", 22, 13, 42)
+	icon(leave, "exit", 22, 13, 42)
+	for b in [play, files, settings, leave]:
+		focusable(b)
+	play.grab_focus()
+	if started:
+		var location: String = "Home" if d.casts >= Progress.DAY_LENGTH else ZONES[d.zone]
+		label(self, "Day %d  •  %s" % [d.day, location], 782, 738, 520, 42, 24, PAPER, true, HORIZONTAL_ALIGNMENT_CENTER, 6)
+
+
+func saves():
+	var p = window("Save files", "saves", 700, 678, main.back)
+	var slots := game.summaries()
+	for i in slots.size():
+		slot_card(p, 28, 96 + i * 176, slots[i])
+	focusable(button(p, "Back to title", 181, 592, 338, 54, main.back, GOLD, 24, 24))
+
+
+func slot_card(p: Control, x: float, y: float, rec: Dictionary):
+	var card := box(p, x, y, 644, 162, SAND if rec.recent else CREAM, 28, 3, INK, 3)
+	label(card, "Slot %d" % (rec.index + 1), 22, 12, 220, 40, 28, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	if rec.recent:
+		var badge := box(card, 148, 16, 176, 34, GOLD, 16, 2, INK)
+		label(badge, "Last played", 0, 0, 176, 34, 18, INK, true)
+	if erase_armed == rec.index:
+		label(card, "Erase this adventure?", 22, 58, 400, 44, 24, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+		var yes := button(card, "Erase", 430, 96, 190, 48, main.erase_slot.bind(rec.index), CORAL, 22, 20)
+		var no := button(card, "Keep", 22, 96, 190, 48, ask_erase.bind(-1), SEA, 22, 20)
+		focusable(yes)
+		focusable(no)
+		no.grab_focus()
+		return
+	if rec.used:
+		label(card, "Day %d  •  %s" % [rec.day, rec.place], 22, 52, 400, 42, 24, TEAL, true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(card, "%d species   •   %d coins" % [rec.species, rec.coins], 22, 96, 400, 40, 20, MUTED, false, HORIZONTAL_ALIGNMENT_LEFT)
+		var load := button(card, "Load", 430, 96, 190, 48, main.play_slot.bind(rec.index), GOLD, 24, 20)
+		var trash := button(card, "", 578, 14, 44, 44, ask_erase.bind(rec.index), CORAL, 18, 16)
+		icon(trash, "close", 6, 6, 32)
+		focusable(load)
+		if rec.recent:
+			load.grab_focus()
 	else:
-		button(p, "Go fishing", 32, 572, 431, 46, go("water"), SEA, 22, 22)
+		label(card, "Empty  •  A new adventure", 22, 58, 400, 44, 22, MUTED, false, HORIZONTAL_ALIGNMENT_LEFT)
+		var fresh := button(card, "Play", 430, 96, 190, 48, main.play_slot.bind(rec.index), SEA, 24, 20)
+		focusable(fresh)
+		if rec.index == 0:
+			fresh.grab_focus()
 
 
-func menu():
-	var p = window("lil fishies", "bobber", 659, 622, main.back)
-	label(
-		p,
-		"Click or press Space at the bite. Follow the fish!\nHold to move right. Release to move left.\nStay in the green to fill the catch bar.",
-		34,
-		109,
-		591,
-		105,
-		21,
-		TEAL
-	)
+func ask_erase(i: int):
+	erase_armed = i
+	draw_menu()
+
+
+func menu(from_title := false, previous := &""):
+	var show_dev: bool = not from_title and main.debug_ok()
+	var extra := 72 if show_dev else 0
+	var p = window("Settings" if from_title else "lil fishies", "bobber", 659, 718 + extra, main.back)
+	label(p,"Hold to move right. Release to move left.\nStay in the green to fill the catch bar.",34,91,591,68,21,TEAL)
+	button(p,"Fishing guide",170,166,319,50,teach.bind("cast",true),GOLD,23,23)
 	var opts = [
 		["relaxed", "Auto-hook and reel"],
 		["auto_bait", "Use berry bait when available"],
@@ -713,7 +898,7 @@ func menu():
 	for i in range(opts.size()):
 		var key: String = opts[i][0]
 		label(p, opts[i][1], 45, 244 + i * 64, 412, 50, 22, INK, false, HORIZONTAL_ALIGNMENT_LEFT)
-		button(
+		var toggle := button(
 			p,
 			"On" if d[key] else "Off",
 			470,
@@ -725,14 +910,205 @@ func menu():
 			22,
 			21
 		)
-	button(p, "Fullscreen  •  F11", 44, 452, 265, 56, main.toggle_screen, SAND, 22, 23)
-	button(p, "Save & quit", 347, 452, 265, 56, quit_game, SAND, 22, 23)
-	button(p, "Back to the lake", 161, 528, 337, 55, main.back, GOLD, 25, 24)
+		if from_title:
+			toggle.name = key
+			focusable(toggle)
+			if i == 0 or previous == key:
+				toggle.grab_focus()
+	var y := 436
+	volume_row(p, y, from_title, previous)
+	y += 56
+	resolution_row(p, y, from_title, previous)
+	y += 56
+	if from_title:
+		focusable(button(p, "Fullscreen  •  F11", 44, y, 568, 56, main.toggle_screen, SAND, 22, 23))
+		focusable(button(p, "Back to title", 161, y + 76, 337, 55, main.back, GOLD, 25, 24))
+		return
+	if show_dev:
+		button(p, "Dev tools  •  F1", 44, y, 568, 52, go("dev"), CORAL, 22, 23)
+		y += 64
+	button(p, "Fullscreen  •  F11", 44, y, 265, 56, main.toggle_screen, SAND, 22, 23)
+	button(p, "Save & quit", 347, y, 265, 56, quit_game, SAND, 22, 23)
+	button(p, "Title screen", 44, y + 76, 265, 55, go("title"), CREAM, 23, 24)
+	button(p, "Back to the lake", 347, y + 76, 265, 55, main.back, GOLD, 23, 24)
+
+
+func volume_row(p: Node, y: int, from_title: bool, previous: StringName):
+	label(p, "Master volume", 45, y, 200, 50, 22, INK, false, HORIZONTAL_ALIGNMENT_LEFT)
+	var amount := clampi(int(d.get("volume", 100)), 0, 100)
+	var pct := label(p, "%d%%" % amount, 520, y, 90, 50, 22, INK, true)
+	var dragging := {"on": false}
+	var bar := slider(p, 250, y + 10, 260, 30, amount, func(value: float):
+		main.set_volume(value, not dragging.on)
+		pct.text = "%d%%" % roundi(value)
+	)
+	bar.drag_started.connect(func(): dragging.on = true)
+	bar.drag_ended.connect(func(_changed: bool):
+		dragging.on = false
+		main.set_volume(bar.value, true)
+	)
+	if from_title:
+		bar.name = "volume"
+		focusable(bar)
+		if previous == &"volume":
+			bar.grab_focus()
+
+
+func resolution_row(p: Node, y: int, from_title: bool, previous: StringName):
+	label(p, "Resolution", 45, y, 240, 50, 22, INK, false, HORIZONTAL_ALIGNMENT_LEFT)
+	var choice := button(
+		p,
+		"%d × %d" % [int(d.window_width), int(d.window_height)],
+		300,
+		y,
+		309,
+		49,
+		main.cycle_resolution,
+		SAND,
+		22,
+		21
+	)
+	choice.tooltip_text = (
+		"Saved for when you play outside the editor"
+		if Engine.is_embedded_in_editor()
+		else "Click to cycle window size"
+	)
+	if from_title:
+		choice.name = "resolution"
+		focusable(choice)
+		if previous == &"resolution":
+			choice.grab_focus()
 
 
 func quit_game():
-	game.save()
+	# Don't rotate the backup just because the player opened the title screen.
+	if main.panel != "title" or game.save_failed:
+		game.save()
 	if game.save_failed:
 		draw_menu()
 	else:
 		get_tree().quit()
+
+
+func dev_chip(x: float, y: float):
+	if not main.debug_ok():
+		return
+	var b = button(self, "", x, y, 58, 57, go("dev"), CORAL, 20, 27)
+	label(b, "DEV", 0, 0, 58, 57, 16, INK, true)
+	b.tooltip_text = "Dev tools  [F1]"
+
+
+func dev_act(what: String, n := 0):
+	wipe_armed = false
+	main.dev_do(what, n)
+
+
+func ask_wipe():
+	if wipe_armed:
+		wipe_armed = false
+		main.dev_do("wipe")
+	else:
+		wipe_armed = true
+		dev_note = "Click Wipe save again to confirm."
+		draw_menu()
+
+
+func dev():
+	var p = window("Dev tools", "menu", 1020, 704, main.back)
+	label(p, "F1 or `", 720, 32, 200, 42, 20, MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
+	label(
+		p,
+		"%d coins   •   %d berries   •   Day %d  %s   •   %d / 240" % [
+			d.coins, d.bait, d.day, game.time_text(), d.book.size()
+		],
+		40,
+		84,
+		940,
+		28,
+		18,
+		TEAL
+	)
+	label(
+		p,
+		dev_note if dev_note else "Cheats write to your save right away.",
+		40,
+		110,
+		940,
+		28,
+		18,
+		CORAL if wipe_armed else MUTED
+	)
+	var fishing: bool = main.stage != "idle"
+	var can_cast: bool = d.casts < Progress.DAY_LENGTH or fishing
+	dev_row(p, "Coins & berries", 142, [
+		["+100 coins", "coins", 100, SEA, false],
+		["+1,000 coins", "coins", 1000, SEA, false],
+		["+10,000 coins", "coins", 10000, GOLD, false],
+		["Empty coins", "coins", -d.coins, SAND, d.coins == 0]
+	])
+	dev_row(p, "", 200, [
+		["+10 berries", "bait", 10, SEA, false],
+		["+50 berries", "bait", 50, SEA, false],
+		["Grow garden", "garden", 0, SEA, d.garden],
+		["Pip's gift", "gift", 0, SEA, d.gift_day < d.day]
+	])
+	dev_row(p, "Time", 268, [
+		["Skip hour", "hour", 0, SEA, d.casts >= Progress.DAY_LENGTH],
+		["Dusk", "dusk", 0, SEA, d.casts >= Progress.DAY_LENGTH],
+		["Sleep", "sleep", 0, GOLD, false],
+		["Auto-reel  " + ("On" if d.relaxed else "Off"), "relaxed", 0, SEA if d.relaxed else SAND, false]
+	])
+	dev_row(p, "Gear", 336, [
+		["Max rod", "gear", 1, SEA, d.rod >= 3],
+		["Max boat", "gear", 2, SEA, d.boat >= 3],
+		["Max cottage", "gear", 3, SEA, d.house >= 3],
+		["Unlock shop", "shop", 0, GOLD, false]
+	])
+	dev_row(p, "Collection", 404, [
+		["Discover zone", "book", d.zone, SEA, game.found(d.zone) >= 60],
+		["Discover all", "book", -1, SEA, d.book.size() >= 240],
+		["Unlock extras", "home", 0, SEA, d.home.size() >= Stock.HOME.size()],
+		["Unlock everything", "complete", 0, GOLD, false]
+	])
+	dev_row(p, "Fishing", 472, [
+		["Add 5★ catch", "catch", 0, SEA, false],
+		["Clear basket", "basket", 0, SAND, d.basket.is_empty()],
+		["Force bite", "bite", 0, GOLD, not can_cast],
+		["Skip fight", "land", 0, GOLD, not fishing]
+	])
+	var travel: Array = []
+	for z in range(4):
+		travel.append([ZONES[z], "warp", z, GOLD if d.zone == z else SEA, d.zone == z and not main.lake.afloat])
+	dev_row(p, "Travel", 540, travel)
+	button(
+		p,
+		"Wipe save" if not wipe_armed else "Confirm wipe",
+		42,
+		618,
+		228,
+		48,
+		ask_wipe,
+		CORAL,
+		20,
+		16
+	)
+	label(
+		p,
+		"Wipes coins, book, gear and the local save file.",
+		284,
+		618,
+		690,
+		48,
+		18,
+		MUTED,
+		false,
+		HORIZONTAL_ALIGNMENT_LEFT
+	)
+
+
+func dev_row(p: Control, title: String, y: float, items: Array):
+	if title != "":
+		label(p, title, 42, y - 26, 400, 24, 18, MUTED, false, HORIZONTAL_ALIGNMENT_LEFT)
+	for i in range(items.size()):
+		var item: Array = items[i]
+		button(p, item[0], 42 + i * 238, y, 228, 46, dev_act.bind(item[1], item[2]), item[3], 20, 16, item[4])

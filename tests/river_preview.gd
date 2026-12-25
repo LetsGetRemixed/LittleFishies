@@ -13,6 +13,7 @@ func run():
 	game = load("res://main.tscn").instantiate()
 	game.tests = true
 	root.add_child(game)
+	game.open("water")
 	game.set_process(false)
 	await snap("dock")
 	game.d.boat = 3

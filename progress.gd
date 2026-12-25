@@ -3,19 +3,29 @@ const Catalog = preload("res://fish/catalog.gd")
 const Fight = preload("res://fish/fight.gd")
 const Stock = preload("res://stock.gd")
 const ZONES := ["Willow Cove", "Sunset Shoals", "Moonlit Reef", "Starfall Deep"]
-const COSTS := {"boat": [160, 650, 1750], "rod": [95, 380, 1150], "house": [120, 490, 1450]}
+const CAPS := {"boat": 3, "rod": 3, "house": 3, "nursery": 3, "dock": 3}
+const COSTS := {
+	"boat": [160, 650, 1750],
+	"rod": [95, 380, 1150],
+	"house": [120, 490, 1450],
+	"nursery": [180, 720, 1680],
+	"dock": [210, 880, 2100]
+}
 const DAY_LENGTH := 12
-var save_path := "user://fishing.save"
-var data := {
+const START := {
+	"story": {},
 	"day": 1,
 	"casts": 0,
 	"coins": 0,
 	"zone": 0,
 	"mooring": {},
 	"explored": [],
+	"outings": {},
 	"boat": 0,
 	"rod": 0,
 	"house": 0,
+	"nursery": 0,
+	"dock": 0,
 	"palette": 0,
 	"garden": true,
 	"bait": 0,
@@ -23,38 +33,77 @@ var data := {
 	"basket": [],
 	"latest": -1,
 	"owned": [],
+	"home": [],
+	"hidden_decor": [],
 	"lure": "plain",
 	"outfit": "yellow",
 	"pal": "solo",
 	"gift_day": 0,
 	"muted": false,
 	"auto_bait": true,
-	"relaxed": false
+	"relaxed": false,
+	"volume": 100,
+	"window_width": 1280,
+	"window_height": 720
 }
+const SETTINGS := ["muted", "auto_bait", "relaxed", "volume", "window_width", "window_height"]
+const SLOT_COUNT := 3
+var save_stem := "user://fishing"
+var slot := 0
+var save_path: String:
+	get:
+		return slot_path()
+	set(value):
+		save_stem = value.trim_suffix(".save")
+		slot = 0
+var data := START.duplicate(true)
 var saving := true
 var save_failed := false
+
+
+func slot_path(i: int = -1) -> String:
+	if i < 0:
+		i = slot
+	return "%s%s.save" % [save_stem, "" if i == 0 else "-%d" % (i + 1)]
+
+
+func boot():
+	if not saving:
+		return
+	var recent := last_played()
+	slot = recent if recent >= 0 else 0
+	load_game()
 
 
 func load_game():
 	if not saving:
 		return
-	for path in [save_path, save_path + ".bak"]:
-		if not FileAccess.file_exists(path):
+	var obj := read_save(slot_path())
+	if obj.is_empty():
+		return
+	data.merge(obj, true)
+	migrate_home()
+
+
+func read_save(path: String) -> Dictionary:
+	for extra in ["", ".bak"]:
+		if not FileAccess.file_exists(path + extra):
 			continue
-		var file := FileAccess.open(path, FileAccess.READ)
+		var file := FileAccess.open(path + extra, FileAccess.READ)
 		if file == null:
 			continue
 		var obj = file.get_var(false)
 		if obj is Dictionary and obj.has_all(["day", "book", "basket", "zone", "coins"]):
-			data.merge(obj, true)
-			return
+			return obj
+	return {}
 
 
 func save():
 	if not saving:
 		return
 	save_failed = true
-	var file := FileAccess.open(save_path + ".tmp", FileAccess.WRITE)
+	var path := slot_path()
+	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if not file:
 		return
 	file.store_var(data)
@@ -63,10 +112,122 @@ func save():
 	file.close()
 	if not ok:
 		return
-	var folder := DirAccess.open("user://")
-	if folder.file_exists(save_path) and folder.rename(save_path, save_path + ".bak") != OK:
+	var folder := DirAccess.open(path.get_base_dir())
+	if folder == null:
 		return
-	save_failed = folder.rename(save_path + ".tmp", save_path) != OK
+	var name := path.get_file()
+	if folder.file_exists(name) and folder.rename(name, name + ".bak") != OK:
+		return
+	save_failed = folder.rename(name + ".tmp", name) != OK
+
+
+func begun(save: Dictionary = data) -> bool:
+	if save.get("played_at", 0) > 0:
+		return true
+	for key in START:
+		if key in SETTINGS:
+			continue
+		if save.get(key, START[key]) != START[key]:
+			return true
+	return false
+
+
+func prefs() -> Dictionary:
+	var options := {}
+	for key in SETTINGS:
+		options[key] = data[key]
+	return options
+
+
+func reset(keep := true):
+	var options := prefs() if keep else {}
+	data.clear()
+	data.merge(START.duplicate(true))
+	data.merge(options)
+
+
+func open_slot(i: int):
+	i = clampi(i, 0, SLOT_COUNT - 1)
+	if i == slot:
+		return
+	var options := prefs()
+	slot = i
+	reset(false)
+	data.merge(options)
+	load_game()
+
+
+func touch():
+	data.played_at = Time.get_unix_time_from_system()
+	save()
+
+
+func last_played() -> int:
+	var best := -1
+	var when := -1.0
+	for i in SLOT_COUNT:
+		var rec := slot_data(i)
+		if not begun(rec):
+			continue
+		var stamp: float = rec.get("played_at", 0)
+		if stamp >= when:
+			when = stamp
+			best = i
+	return best
+
+
+func slot_data(i: int) -> Dictionary:
+	var rec := START.duplicate(true)
+	if not saving:
+		if i == slot:
+			rec.merge(data, true)
+		return rec
+	rec.merge(read_save(slot_path(i)), true)
+	migrate_save(rec)
+	return rec
+
+
+func summaries() -> Array[Dictionary]:
+	var recent := last_played()
+	var list: Array[Dictionary] = []
+	for i in SLOT_COUNT:
+		var rec := slot_data(i)
+		var used := begun(rec)
+		var night: bool = used and rec.casts >= DAY_LENGTH
+		list.append(
+			{
+				"index": i,
+				"used": used,
+				"recent": i == recent,
+				"day": rec.day,
+				"coins": rec.coins,
+				"species": rec.book.size() if used else 0,
+				"place": "Home" if night else ZONES[rec.zone]
+			}
+		)
+	return list
+
+
+func delete_slot(i: int):
+	i = clampi(i, 0, SLOT_COUNT - 1)
+	remove_save(slot_path(i))
+	if slot == i:
+		reset()
+	var recent := last_played()
+	if recent >= 0 and recent != slot:
+		open_slot(recent)
+	elif recent < 0:
+		slot = 0
+
+
+func remove_save(path: String):
+	var folder := DirAccess.open(path.get_base_dir())
+	if folder == null:
+		return
+	var name := path.get_file()
+	for extra in ["", ".bak", ".tmp"]:
+		if folder.file_exists(name + extra):
+			folder.remove(name + extra)
 
 
 func use_bait() -> bool:
@@ -124,8 +285,26 @@ func sell(which: int = -1) -> int:
 	return amount
 
 
+func migrate_home():
+	migrate_save(data)
+
+
+func migrate_save(save: Dictionary):
+	if not save.has("nursery"):
+		save.nursery = 0
+	if not save.has("dock"):
+		save.dock = 0
+	if save.house > 3:
+		var extra: int = save.house - 3
+		save.house = 3
+		if extra >= 1:
+			save.nursery = maxi(save.nursery, 2)
+		if extra >= 2:
+			save.dock = maxi(save.dock, 2)
+
+
 func cost(kind: String) -> int:
-	if data[kind] >= 3:
+	if data[kind] >= CAPS[kind]:
 		return -1
 	return COSTS[kind][data[kind]]
 
@@ -248,11 +427,54 @@ func daily_gift() -> Dictionary:
 	return gift
 
 
+func harvest_amount() -> int:
+	var extras: Array = data.get("home", [])
+	var amount: int = 3 + data.house * 2 + int(data.get("nursery", 0))
+	if extras.has("herbs"):
+		amount += 1
+	if extras.has("beds"):
+		amount += 2
+	return amount
+
+
+func extra(key: String) -> Dictionary:
+	if not data.has("home"):
+		data.home = []
+	var item := Stock.home_item(key)
+	item.owned = data.home.has(key)
+	item.locked = key == "beds" and data.house < 1
+	item.requirement = "Upgrade your cottage once" if item.locked else ""
+	item.available = not item.owned and not item.locked and item.price <= data.coins
+	return item
+
+
+func buy_home(key: String) -> bool:
+	var item := extra(key)
+	if not item.available:
+		return false
+	data.coins -= item.price
+	if not data.has("home"):
+		data.home = []
+	data.home.append(key)
+	save()
+	return true
+
+
+func toggle_decor(key: String):
+	if not data.home.has(key):
+		return
+	if data.hidden_decor.has(key):
+		data.hidden_decor.erase(key)
+	else:
+		data.hidden_decor.append(key)
+	save()
+
+
 func harvest() -> int:
 	if not data.garden:
 		return 0
 	data.garden = false
-	var amount: int = 3 + data.house * 2
+	var amount := harvest_amount()
 	data.bait += amount
 	save()
 	return amount
@@ -272,7 +494,8 @@ func sleep():
 	data.casts = 0
 	data.garden = true
 	data.zone = 0
-	data.mooring = {}
+	if not data.mooring.get("docked", false):
+		data.mooring = {}
 	save()
 
 
@@ -287,3 +510,114 @@ func found(zone: int) -> int:
 		if data.book.has(str(i)):
 			count += 1
 	return count
+
+
+func grant_coins(n: int):
+	data.coins = maxi(0, data.coins + n)
+	save()
+
+
+func grant_bait(n: int):
+	data.bait = maxi(0, data.bait + n)
+	save()
+
+
+func skip_casts(n := 1):
+	data.casts = clampi(data.casts + n, 0, DAY_LENGTH)
+	save()
+
+
+func warp(zone: int) -> bool:
+	if zone < 0 or zone > 3:
+		return false
+	data.zone = zone
+	data.mooring = {}
+	save()
+	return true
+
+
+func max_gear(kind := ""):
+	if kind == "":
+		for key in CAPS:
+			data[key] = CAPS[key]
+	elif CAPS.has(kind):
+		data[kind] = CAPS[kind]
+	save()
+
+
+func unlock_home():
+	for row in Stock.HOME:
+		var key: String = row[0]
+		if not data.home.has(key):
+			data.home.append(key)
+	save()
+
+
+func unlock_items():
+	for tab in [Stock.LURES, Stock.OUTFITS, Stock.PALS]:
+		for n in range(1, Stock.ITEMS[tab].size()):
+			var key: String = Stock.ITEMS[tab][n][0]
+			if not data.owned.has(key):
+				data.owned.append(key)
+	save()
+
+
+func unlock_holes():
+	for i in range(12):
+		if not data.explored.has(i):
+			data.explored.append(i)
+	save()
+
+
+func debug_fish(id: int, stars := 5) -> Dictionary:
+	@warning_ignore("integer_division")
+	var zone := clampi(id / 60, 0, 3)
+	var fish := Catalog.roll(zone, maxi(data.rod, 3), true, {}, data.lure)
+	fish.id = id
+	fish.stars = clampi(stars, 1, 5)
+	return fish
+
+
+func grant_catch(id := -1, stars := 5) -> Dictionary:
+	if id < 0:
+		id = randi_range(data.zone * 60, data.zone * 60 + 59)
+	var fish := debug_fish(id, stars)
+	land(fish)
+	return fish
+
+
+func fill_book(zone := -1, stars := 5):
+	var first := 0 if zone < 0 else zone * 60
+	var last := 240 if zone < 0 else first + 60
+	for id in range(first, last):
+		var fish := debug_fish(id, stars)
+		var key := str(id)
+		if data.book.has(key):
+			var record: Dictionary = data.book[key]
+			record.count = maxi(record.count, 1)
+			if record.best.stars < stars:
+				record.best = fish
+		else:
+			data.book[key] = {"count": 1, "best": fish, "day": data.day}
+	data.latest = last - 1
+	save()
+
+
+func empty_basket():
+	data.basket.clear()
+	save()
+
+
+func restock_gift():
+	data.gift_day = 0
+	save()
+
+
+func restock_garden():
+	data.garden = true
+	save()
+
+
+func wipe():
+	reset(false)
+	save()

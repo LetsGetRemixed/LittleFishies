@@ -1,6 +1,6 @@
 # lil fishies
 
-A cozy 3D fishing game for Godot 4.7.1. Collect 240 species across four fishing spots, trade your catch for better gear, and return to your cottage before bedtime.
+A cozy 3D fishing game for Godot 4.7.1. Start in a little skiff on Willow Cove, explore the river, and sell your catch to build a boat that can take you out to sea. There are 240 species across four habitats.
 
 ![A yellow-coated fisher in a wooden skiff on Willow Cove](docs/willow-cove.png)
 
@@ -8,7 +8,17 @@ A cozy 3D fishing game for Godot 4.7.1. Collect 240 species across four fishing 
 
 On this Windows PC, double-click **Play Lil Fishies.cmd**. The launcher checks the Downloads folder for Godot 4.7.1 and then looks for `godot.exe` on PATH. It imports assets on first launch.
 
+Choose **Play** to start or **Continue** to resume the last save you played. **Save files** holds three adventures. Use the mouse or the arrow keys and Enter. **Settings** lets you change sound, bait, auto-reeling and fullscreen before playing. To return to the title screen from the lake, press **Esc** while idle and choose **Title screen**.
+
 To edit the game, import **project.godot** into Godot and press **F5**. The main scene builds the lake, models and interface at runtime. Use the Remote scene tree while playing to inspect them. No add-ons or network connection are required.
+
+## Beyond Willow Cove
+
+[Watch the 24-second opening](docs/beyond-willow-cove.mp4) or start a new adventure in an empty slot under **Save files**. Each new adventure starts with the fisher’s dream of the open sea. Press **P** to pause, **Space** to advance or **Esc** to skip the story. Continuing a finished introduction takes you straight back to the game.
+
+The first goal is to save **160 coins** for the **Tide Runner**. Select the goal above the water to find the boat at Pip’s shop. Once it’s built, use **Travel** to visit Sunset Shoals or row toward the striped lighthouse at the mouth of the river and choose **Sail to Sunset Shoals**.
+
+Lessons appear the first time you use each feature. The first manual bite waits for you and reeling pauses while you read. **Skip tips** turns off future lessons for that adventure. Open **Fishing guide** from the menu to read any lesson again.
 
 ## Your first day
 
@@ -16,10 +26,20 @@ To edit the game, import **project.godot** into Godot and press **F5**. The main
 2. Click or press **Space** to hook the fish. Hold the left mouse button or Space to move your marker right. Release to drift left. Follow the moving green band to fill the catch bar.
 3. Check the **Book** for your new entry. Each species gets an illustration, a discovery day, a catch count, and a best catch. Stars compare both length and weight with typical specimens of the same species.
 4. Open **Basket** to sell one fish or the whole catch. Your book keeps its records. Buy rods for larger catches and faster reeling, or save up for boats to unlock deeper fishing spots.
-5. Visit **Home** and pick berry bait. Each baited cast improves size and the odds of finding an undiscovered species. Switch bait off to save it for later. Change your roof and shutters for free, or spend coins on a larger garden, a porch and a lookout. Each upgrade adds two berries per harvest.
+5. Visit **Home** and pick berry bait. Each baited cast improves size and the odds of finding an undiscovered species. Switch bait off to save it for later. Change your roof and shutters for free. Cottage, greenhouse and harbor are separate upgrade lines you can buy in any order. Cottage upgrades add two berries per harvest; greenhouse upgrades add one. **Cottage extras** such as herb pots, lanterns and an extra berry bed can be bought separately.
 6. Time starts at 7 AM. Each cast costs an hour, even if canceled. At 7 PM you return home. Sleep to refresh the garden and begin another day at Willow Cove. Unsold fish and unused bait carry over.
 
 For leisurely play, turn on **Auto-hook and reel** in the menu. You still choose when and where to cast.
+
+## River map
+
+Press **M** at the dock or while rowing. The river runs upriver to the right. The map widens the channels to make the islands easier to see. Choose a habitat to select its harbor, or click a marker to see the route, distance, and local collection progress.
+
+![A route from Maple Narrows to Lantern Reach on the river map](docs/river-map.png)
+
+Choose **Row to marker** at a question mark. Follow the gold dot on the minimap and the steering directions above the boat. Row within 7.5 m to discover the hole. You can then **Travel here** instantly or choose **Row** to follow the route yourself. A lock shows which boat you need at Pip’s shop.
+
+Scroll to zoom and drag to pan. **Find my boat** centers the view on you. With the keyboard, use the arrows to select a destination, **Enter** to confirm, **R** to row to a hole, **+ / −** to zoom and **Home** to find your boat. Close with **M** or **Esc** to resume rowing.
 
 ## Pip's Tackle Shop
 
@@ -83,6 +103,10 @@ Deeper waters and higher-star catches mean faster fish and narrower bands. Rod u
 | Key | Action |
 | --- | --- |
 | Space or left mouse | Cast, hook, hold to pull |
+| R | Start rowing or anchor |
+| W / S or up / down | Row forward or back while rowing |
+| A / D or left / right | Steer |
+| Hold left mouse / drag right mouse | Steer / look around while rowing |
 | B / I | Book / basket |
 | M / S / H | Travel / shop / home |
 | Esc | Menu, back, or cancel the cast |
@@ -92,7 +116,17 @@ Deeper waters and higher-star catches mean faster fish and narrower bands. Rod u
 
 ## Progress
 
-The game saves locally after each change. On Windows, the file is `%APPDATA%\Godot\app_userdata\lil fishies\fishing.save`. The previous save is retained as `fishing.save.bak`. A cast spends its hour and bait when it begins. Closing the game mid-cast does not award the fish.
+The game saves locally after each change. You can keep up to three adventures. **Continue** opens the one you played most recently. On Windows, the files are `%APPDATA%\Godot\app_userdata\lil fishies\fishing.save`, `fishing-2.save` and `fishing-3.save`. Each keeps a `.bak` copy. A cast spends its hour and bait when it begins. Closing the game mid-cast does not award the fish.
+
+## Cottage views
+
+Row up to the wooden pier in front of your cottage at the mouth of Willow Cove. Press **E** or click [**Dock & go home**](docs/dock-approach.png). The starter pier works from day one. [Your boat stays tied up](docs/dock-home.png) while you decorate, harvest, or sleep. Choose **Push off from dock** to row back out from the same pier. **H** still opens Home from elsewhere.
+
+Use **Island**, **Garden**, and **Harbor** on the Home screen or in Cottage extras to look around. The [garden](docs/cottage-garden.png) grows from two seed frames into a glasshouse with a flowering arch. The [harbor](docs/cottage-harbor.png) starts with a lantern pier and expands to include a sheltered dinghy and beacon.
+
+Use **Hide** and **Show** to decorate with any extras you own. The game remembers the arrangement for each save. Hidden herb pots and raised beds still count toward your berry harvest.
+
+![The completed island](docs/cottage-island.png)
 
 ![An upgraded cottage at sunset](docs/cottage.png)
 
@@ -116,6 +150,11 @@ Run these from the project folder using the Godot console executable. The exampl
 godot --headless --import
 godot --headless --script res://tests/playthrough.gd
 godot --headless --script res://tests/controls.gd
+godot --headless --script res://tests/story.gd
+godot --headless --script res://tests/travel.gd
+godot --script res://tests/travel_preview.gd
+godot --script res://tests/opening_preview.gd
+godot --script res://tests/cottage_preview.gd
 godot --headless --script res://tests/fights.gd
 godot --headless --script res://tests/shop.gd
 godot --script res://tests/preview.gd
