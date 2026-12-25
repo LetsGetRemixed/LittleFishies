@@ -30,7 +30,23 @@ Press **S** to browse. Select a card to see its price, effects and any prerequis
 - **Gear** shows all three rod and boat upgrades. Buy each in order.
 - **Lures** are permanent. Equip one at a time. Click its name above the water to change it. The bobber color reflects the equipped lure.
 - **Outfits** include five new hats with matching coats. **Boat buddies** ride on the cooler and hop when the fish bites. These are cosmetic.
-- Choose **Preview on boat** to try an outfit or buddy before buying. Use the arrows to browse and Esc to go back. Purchases equip immediately. Switching between owned items is free.
+- Choose **Preview on boat** to try an unlocked outfit or buddy before buying. The arrows cycle through unlocked items. Press Esc to go back. Purchases equip immediately. Switching between owned items is free.
+
+### Outfit and buddy milestones
+
+Select a locked card to see your progress. Completing the goal reveals the picture, enables the free preview and unlocks the item for purchase at its listed price. Past catches count even if you sold them. You keep everything you already own.
+
+| Outfit | Goal | Boat buddy | Goal |
+| --- | --- | --- | --- |
+| Lily Hopper | Discover 3 Willow Cove species | Puddle | Land 5 fish, including repeats |
+| Strawberry | Upgrade the cottage once | Marmalade | Discover 12 species |
+| Lilac Bunny | Discover 6 Sunset Shoals species | Sprout | Catch all 6 movement styles |
+| Midnight Cat | Discover 8 Moonlit Reef species | Snowdrop | Earn at least 4 stars on 10 species |
+| Honey Bee | Earn 5 stars on 5 species | Pebble | Discover 10 Starfall Deep species |
+
+![Pip's shop showing progress toward Lilac Bunny](docs/unlocks.png)
+
+### Lure effects
 
 | Lure | Effect |
 | --- | --- |
@@ -40,7 +56,12 @@ Press **S** to browse. Select a card to see its price, effects and any prerequis
 | Gold Minnow | Raises the value of fish caught with it by 15% |
 | Storm Squid | Increases fish movement speed by 15% and catch value by 35% |
 
+<details>
+<summary>Show an unlocked outfit and boat buddy in the preview</summary>
+
 ![Previewing the Lilac Bunny outfit with Marmalade the kitten](docs/preview-outfit.png)
+
+</details>
 
 ## Reading the fish
 

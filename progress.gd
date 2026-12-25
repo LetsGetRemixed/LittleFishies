@@ -1,5 +1,6 @@
 extends RefCounted
 const Catalog = preload("res://fish/catalog.gd")
+const Fight = preload("res://fish/fight.gd")
 const Stock = preload("res://stock.gd")
 const ZONES := ["Willow Cove", "Sunset Shoals", "Moonlit Reef", "Starfall Deep"]
 const COSTS := {"boat": [160, 650, 1750], "rod": [95, 380, 1150], "house": [120, 490, 1450]}
@@ -10,6 +11,8 @@ var data := {
 	"casts": 0,
 	"coins": 0,
 	"zone": 0,
+	"mooring": {},
+	"explored": [],
 	"boat": 0,
 	"rod": 0,
 	"house": 0,
@@ -70,12 +73,12 @@ func use_bait() -> bool:
 	return data.auto_bait and data.bait > 0
 
 
-func new_cast() -> Dictionary:
+func new_cast(hole := -1) -> Dictionary:
 	var bait := use_bait()
 	if bait:
 		data.bait -= 1
 	data.casts += 1
-	var fish := Catalog.roll(data.zone, data.rod, bait, data.book, data.lure)
+	var fish := Catalog.roll(data.zone, data.rod, bait, data.book, data.lure, hole)
 	save()
 	return fish
 
@@ -137,6 +140,50 @@ func upgrade(kind: String) -> bool:
 	return true
 
 
+func milestones() -> Dictionary:
+	# Rebuild counts from the book so earlier saves and sold catches count too.
+	var stats := {
+		"catches": 0,
+		"species": data.book.size(),
+		"house": data.house,
+		"four": 0,
+		"five": 0,
+		"cove": 0,
+		"shoals": 0,
+		"reef": 0,
+		"deep": 0
+	}
+	var styles := {}
+	for key in data.book:
+		var entry: Dictionary = data.book[key]
+		var fish := Catalog.get_fish(int(key))
+		stats[["cove", "shoals", "reef", "deep"][fish.zone]] += 1
+		stats.catches += entry.count
+		styles[Fight.behavior(fish.shape)] = true
+		if entry.best.stars >= 4:
+			stats.four += 1
+		if entry.best.stars >= 5:
+			stats.five += 1
+	stats.styles = styles.size()
+	return stats
+
+
+func newly_unlocked(before: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var after := milestones()
+	for tab in [Stock.OUTFITS, Stock.PALS]:
+		for i in range(1, Stock.ITEMS[tab].size()):
+			var item := Stock.item(tab, i)
+			var req: Dictionary = Stock.REQUIREMENTS[item.key]
+			if (
+				before[req.metric] < req.goal
+				and after[req.metric] >= req.goal
+				and not data.owned.has(item.key)
+			):
+				result.append(item)
+	return result
+
+
 func shop_item(tab: int, index: int) -> Dictionary:
 	var item := Stock.item(tab, index)
 	item.locked = false
@@ -158,6 +205,12 @@ func shop_item(tab: int, index: int) -> Dictionary:
 	else:
 		item.owned = index == 0 or data.owned.has(item.key)
 		item.equipped = data[Stock.SLOTS[tab]] == item.key
+		if not item.owned and tab in [Stock.OUTFITS, Stock.PALS]:
+			var req: Dictionary = Stock.REQUIREMENTS[item.key]
+			item.goal = req.goal
+			item.current = mini(milestones()[req.metric], req.goal)
+			item.requirement = req.text
+			item.locked = item.current < item.goal
 	item.cost = 0 if item.owned else item.price
 	item.available = (
 		not item.equipped
@@ -209,6 +262,7 @@ func travel(zone: int) -> bool:
 	if zone < 0 or zone > data.boat or data.casts >= DAY_LENGTH:
 		return false
 	data.zone = zone
+	data.mooring = {}
 	save()
 	return true
 
@@ -218,6 +272,7 @@ func sleep():
 	data.casts = 0
 	data.garden = true
 	data.zone = 0
+	data.mooring = {}
 	save()
 
 

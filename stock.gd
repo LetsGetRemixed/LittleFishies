@@ -11,6 +11,19 @@ const BOATS = ["Puddle Skiff", "Tide Runner", "Reef Hopper", "Star Voyager"]
 const LURE_COLORS = ["f54d2e", "ff902f", "70bf49", "c186ed", "f6ba30", "405ade"]
 const COATS = ["ffba1a", "7ec64c", "f05565", "be91ed", "41455c", "ffb322"]
 const BANDS = ["1e6863", "267d63", "46945b", "784f9d", "db7165", "774131"]
+## These milestones use permanent book records and cottage upgrades.
+const REQUIREMENTS = {
+	"frog": {"metric": "cove", "goal": 3, "text": "Discover 3 Willow Cove species"},
+	"berry": {"metric": "house", "goal": 1, "text": "Upgrade your cottage once"},
+	"bunny": {"metric": "shoals", "goal": 6, "text": "Discover 6 Sunset Shoals species"},
+	"cat": {"metric": "reef", "goal": 8, "text": "Discover 8 Moonlit Reef species"},
+	"bee": {"metric": "five", "goal": 5, "text": "Earn 5 stars on 5 different species"},
+	"duck": {"metric": "catches", "goal": 5, "text": "Land 5 fish of any kind"},
+	"kitten": {"metric": "species", "goal": 12, "text": "Discover 12 different species"},
+	"toad": {"metric": "styles", "goal": 6, "text": "Catch all 6 fish movement styles"},
+	"seal": {"metric": "four", "goal": 10, "text": "Earn 4+ stars on 10 species"},
+	"penguin": {"metric": "deep", "goal": 10, "text": "Discover 10 Starfall Deep species"}
+}
 const ITEMS = [
 	[],
 	[

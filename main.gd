@@ -2,10 +2,13 @@ extends Node
 
 const Progress = preload("res://progress.gd")
 const Lake = preload("res://world/lake.gd")
+const River = preload("res://world/river.gd")
 const Leap = preload("res://world/leap.gd")
 const Fight = preload("res://fish/fight.gd")
 const HUD = preload("res://ui/hud.gd")
 var lake := Lake.new()
+var river := lake.river
+var guiding := false
 var leap: Leap
 var game := Progress.new()
 var ui := HUD.new()
@@ -63,6 +66,8 @@ func effect(reel := false, pitch := 1.0):
 
 
 func open(which: String, refresh := false):
+	if river.rowing and which != "water":
+		anchor()
 	if which == "water" and d.casts >= Progress.DAY_LENGTH:
 		which = "home"
 	if which == "book" and panel != "book":
@@ -98,6 +103,13 @@ func back():
 
 
 func _unhandled_input(event: InputEvent):
+	if river.rowing and event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		river.orbit = clampf(river.orbit - event.relative.x * .007,-PI,PI)
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		guiding = river.rowing and event.pressed
+		if guiding:
+			return
 	if not event.is_pressed() or event.is_echo():
 		return
 	if event is InputEventKey:
@@ -116,7 +128,13 @@ func _unhandled_input(event: InputEvent):
 				KEY_M:
 					open("map")
 				KEY_S:
-					open("shop")
+					if not river.rowing:
+						open("shop")
+				KEY_R:
+					toggle_row()
+				KEY_UP, KEY_W, KEY_DOWN, KEY_A, KEY_D, KEY_LEFT, KEY_RIGHT:
+					if not river.rowing:
+						toggle_row()
 				KEY_H:
 					open("home")
 	if (
@@ -145,7 +163,9 @@ func act():
 		return
 	match stage:
 		"idle":
-			hooked = game.new_cast()
+			if river.rowing:
+				anchor()
+			hooked = game.new_cast(river.spot if lake.afloat else -1)
 			# Keep the bobber visible above the fight meter, including during dives.
 			lake.target = Vector3(randf_range(2.4, 3.65), .072, randf_range(-2.3, -1.18))
 			stage = "casting"
@@ -179,12 +199,79 @@ func lose(hint: String):
 	open("lost")
 
 
-func _process(delta: float):
-	if stage == "idle":
+func toggle_row():
+	if stage != "idle" or panel != "water":
 		return
+	if river.rowing:
+		anchor()
+	else:
+		if not lake.afloat:
+			river.launch(d)
+			river.record(d)
+			lake.refresh(d,false)
+		river.rowing = true
+		river.phase = .74
+	ui.draw_menu()
+
+
+func anchor():
+	guiding = false
+	river.rowing = false
+	lake.framing = river.fishing_heading()
+	river.record(d)
+	river.stop()
+	game.save()
+
+
+func visit(i:int):
+	if not d.explored.has(i) or d.casts >= Progress.DAY_LENGTH:
+		return
+	river.pos = River.location(i)
+	river.heading = PI/2
+	river.record(d)
+	game.save()
+	open("water",true)
+
+
+func navigate(dt:float):
+	var throttle := float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
+	var steer := float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) - float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))
+	if guiding and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		var mouse := get_viewport().get_mouse_position()/get_viewport().get_visible_rect().size
+		throttle = clampf((.66-mouse.y)*3.,-1.,1.)
+		steer = clampf((.5-mouse.x)*3.,-1.,1.)
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		river.orbit = lerpf(river.orbit,0.,1.-exp(-dt*4.))
+	river.advance(dt,throttle,steer,d.boat)
+	lake.terrain.stream(-river.pos.y)
+	d.zone = River.zone_at(river.pos)
+	if lake.area != d.zone:
+		lake.area = d.zone
+		lake.set_time(d.casts)
+	if river.spot >= 0 and not d.explored.has(river.spot):
+		d.explored.append(river.spot)
+		ui.discover(river.spot)
+		river.record(d)
+		game.save()
+	elif river.dirty and river.autosave >= 4.:
+		river.record(d)
+		game.save()
+	ui.update_river()
+
+
+func _notification(what:int):
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and river.rowing:
+		anchor()
+
+
+func _process(delta: float):
 	if not DisplayServer.window_is_focused() and not tests:
 		return
 	delta = minf(.06, delta)
+	if stage == "idle":
+		if river.rowing:
+			navigate(delta)
+		return
 	timer += delta
 	match stage:
 		"casting":
@@ -209,7 +296,7 @@ func _process(delta: float):
 		"bite":
 			ui.bite_marker.position = (
 				(
-					lake.camera.unproject_position(lake.bob.position)
+					lake.camera.unproject_position(lake.bob.global_position)
 					* 1440.0
 					/ get_viewport().get_visible_rect().size.x
 				)
@@ -236,7 +323,7 @@ func _process(delta: float):
 			if fight.progress >= 1:
 				stage = "landing"
 				leap = Leap.new()
-				lake.add_child(leap)
+				lake.rig.add_child(leap)
 				leap.setup(lake, hooked)
 				timer = 0
 				lake.bite = false
@@ -261,9 +348,11 @@ func _process(delta: float):
 			if timer >= .88:
 				leap.queue_free()
 				stage = "idle"
+				var before := game.milestones()
 				first = game.land(hooked)
 				lake.set_time(d.casts)
 				open("caught")
+				ui.show_unlocks(game.newly_unlocked(before))
 
 
 func sell(idx: int):
@@ -273,9 +362,11 @@ func sell(idx: int):
 
 
 func improve(kind: String):
+	var before := game.milestones()
 	if game.upgrade(kind):
 		effect(false, 1.65)
 		open(panel, true)
+		ui.show_unlocks(game.newly_unlocked(before))
 
 
 func sail(zone: int):

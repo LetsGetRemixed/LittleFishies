@@ -328,11 +328,14 @@ static func _condition(shape: int) -> float:
 		CARP, TUNA, LION, GOBY: return 1.85
 	return 1.32
 
-static func roll(zone: int, rod: int, bait: bool, discovered: Dictionary, lure := "plain") -> Dictionary:
+static func roll(zone: int, rod: int, bait: bool, discovered: Dictionary, lure := "plain", hole := -1) -> Dictionary:
 	# Some casts draw directly from the remaining species to avoid a long tail
 	# when the angler is down to the last few pages in a habitat.
 	var first := zone * PER_ZONE
 	var id := randi_range(first, first + PER_ZONE - 1)
+	# Each pool favors a different third of the local species list.
+	if hole >= 0 and randf() < .6:
+		id = first + (hole%3)*20 + randi_range(0,19)
 	var reroll := (0.68 if bait else 0.33) + (0.20 if lure == "clover" else 0.0)
 	if discovered.has(str(id)) and randf() < reroll:
 		var unseen: Array[int] = []
@@ -359,4 +362,6 @@ static func roll(zone: int, rod: int, bait: bool, discovered: Dictionary, lure :
 	var price := roundi((9.0 + stars * 5 + 5.0 * size_score + id % 5) * (1 << zone))
 	if lure == "gold" or lure == "storm":
 		price = roundi(price * (1.15 if lure == "gold" else 1.35))
+	if hole >= 0:
+		price = roundi(price * 1.2)
 	return {"id": id, "length": length, "weight": weight, "stars": stars, "price": price}

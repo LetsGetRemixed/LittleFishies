@@ -20,10 +20,27 @@ const HAIR := Color("532a24")
 const U := Vector3.UP
 const X := Vector3.RIGHT
 const Z := Vector3.BACK
+const SHOULDER := Vector3(-.42, 1.21, .04)
+const GRIP := Vector3(.652, -.134, .039)
+const HANDLE := .763
+const BLADE := 2.035
+const ROD_AXIS := Vector3(.7, .451, -.6)
+const FACING := -.83
 
 var _brush: SurfaceTool
 var _space := Transform3D.IDENTITY
-var _arms := Node3D.new()
+var _legs := Node3D.new()
+var _chest := Node3D.new()
+var _head := Node3D.new()
+var _rod := Node3D.new()
+var _net := Node3D.new()
+var _flag: Node3D
+var _oars: Array[Node3D] = []
+var _upper: Array[Node3D] = []
+var _fore: Array[Node3D] = []
+var _hands: Array[Node3D] = []
+var _lift := 0.
+var _blend := -1.
 var _end: Vector3
 
 
@@ -36,18 +53,30 @@ func setup(boat: int, rod: int, outfit := "yellow", pal := "solo") -> void:
 	_brush.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_hull(boat)
 	_outfit(boat, pal != "solo")
-	var shoulder := Vector3(-.42, 1.21, .04)
-	var facing := Basis(U, -.83)
-	_space = Transform3D(facing, shoulder)
-	_fisher()
 	_finish(self, "Skiff")
-	add_child(_arms)
-	_arms.name = "Cast"
-	_arms.position = shoulder
-	_space = Transform3D(facing, Vector3.ZERO)
-	_brush.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_begin(_net, "Net")
+	_dip_net()
+	_finish(_net, "Weave")
+	if boat >= 2:
+		_flag = Node3D.new()
+		_begin(_flag, "Pennant")
+		_flag.position = Vector3(-1.95, .51, .22)
+		_pennant()
+		_finish(_flag, "Canvas")
+	_begin(_legs, "Legs")
+	_boots()
+	_finish(_legs, "Boots")
+	_begin(_chest, "Torso")
+	_raincoat()
+	_finish(_chest, "Coat")
+	_begin(_head, "Head")
+	_fisher()
+	_finish(_head, "Hat")
+	_begin(_rod, "Cast")
 	_pole(rod)
-	_finish(_arms, "Pole")
+	_finish(_rod, "Pole")
+	_build_oars()
+	row(0., 0., 0., 0.)
 	if pal != "solo":
 		buddy = Node3D.new()
 		add_child(buddy)
@@ -61,11 +90,119 @@ func setup(boat: int, rod: int, outfit := "yellow", pal := "solo") -> void:
 
 
 func pose(pull: float) -> void:
-	_arms.rotation.z = .56 * pull
+	_lift = .56 * pull
+	if _blend == 0.:
+		_cast_pose(0.)
 
 
 func tip() -> Vector3:
-	return _arms.to_global(_end)
+	return _rod.to_global(_end)
+
+
+func blade(side: int) -> Vector3:
+	return _oars[side].to_global(Z * BLADE)
+
+
+## The drive takes the first 43% of the cycle. Reverse strokes mirror the
+## horizontal sweep, so the blades still clear the water on the return.
+func row(phase: float, left: float, right: float, blend: float) -> void:
+	var mix := clampf(blend, 0., 1.)
+	if mix == 0. and _blend == 0.:
+		return
+	_blend = mix
+	var p := fposmod(phase, 1.)
+	var progress := p / .43 if p <= .43 else 1. - (p - .43) / .57
+	var sweep := cos(PI * progress)
+	var reach := (left + right) * .5 * mix
+	var lean := -.244 * reach * sweep - .035 * absf(reach) * sin(PI * progress)
+	var turn := (left - right) * .185 * mix * sweep
+	var facing := Basis(U, lerpf(FACING, -PI, mix))
+	var seat := SHOULDER - Z * .04 * mix
+	_legs.transform = Transform3D(facing, seat)
+	var spine := facing * Basis(U, turn) * Basis(Z, lean)
+	var shoulder := seat + (spine.y - U) * .516
+	_chest.transform = Transform3D(spine, shoulder)
+	# Eyes stay close to level while the body rocks from the hips.
+	var neck := facing * Basis(U, turn * .56) * Basis(Z, lean * .37)
+	_head.transform = Transform3D(neck, shoulder + (spine.y - neck.y) * .16)
+	# Lay the net to port to keep the aft sightline clear.
+	var hinge := Vector3(-1.34, .32, -.24)
+	var tilt := Basis(X, -.88 * mix)
+	_net.transform = Transform3D(tilt, hinge - tilt * hinge)
+	if _flag:
+		_flag.basis = Basis(X, .55 * mix) * Basis(U, .93 * mix)
+	_cast_pose(mix)
+	if mix == 0.:
+		for oar in _oars:
+			oar.hide()
+		return
+	# Lift early, roll the blade flat, then square it before the next catch.
+	var recovery := smoothstep(.365, .525, p) - smoothstep(.84, 1.05, p)
+	recovery += 1. - smoothstep(-.16, .05, p)
+	var feather := smoothstep(.409, .57, p) - smoothstep(.79, .97, p)
+	var spread := smoothstep(.35, .83, mix)
+	for side in 2:
+		var power := left if side == 0 else right
+		var sign_z := -1. if side == 0 else 1.
+		var active := smoothstep(0., .52, absf(power)) * spread
+		var angle := -.13 * (1. - active) + (.455 * sweep + .045) * power * spread
+		var height := lerpf(.29, lerpf(-.135, .44, recovery), active)
+		var roll := lerpf(1.36, 1.51 * feather, active)
+		var oar := _oars[side]
+		var dip := asin((oar.position.y - height) / BLADE)
+		var axis := Vector3(sin(angle), 0., sign_z * cos(angle)) * cos(dip) - U * sin(dip)
+		var lateral := U.cross(axis).normalized()
+		var basis := Basis(lateral, axis.cross(lateral), axis)
+		oar.visible = spread > .001
+		oar.basis = basis * Basis(Z, sign_z * roll) * maxf(.001, spread)
+		var target := oar.position - axis * HANDLE
+		_reach(side, -sign_z, target, basis, mix)
+
+
+func _cast_pose(mix: float) -> void:
+	var size := maxf(.001, 1. - smoothstep(.12, .48, mix))
+	var casting := Basis(Z, _lift) * _legs.basis
+	_rod.visible = size > .001
+	_rod.transform = Transform3D(casting * size, _legs.position + casting * GRIP * (1. - size))
+	if mix == 0.:
+		for side in 2:
+			_reach(side, 1. if side == 0 else -1., Vector3.ZERO, Basis.IDENTITY, 0.)
+
+
+func _reach(side: int, sign_arm: float, target: Vector3, basis: Basis, mix: float) -> void:
+	var pin := _chest.transform * Vector3(.048, -.031, .286 * sign_arm)
+	var axis := ROD_AXIS.normalized()
+	var casting := Basis(Z, _lift) * _legs.basis
+	var glove := GRIP - axis * sign_arm * .138 + Z * sign_arm * .059
+	var transfer := smoothstep(.41, .96, mix)
+	var palm := (_legs.position + casting * glove).lerp(target, transfer)
+	# Resolve the elbow on the circle where two equal-length bones meet.
+	# Project the preferred bend away from the wrist line to avoid any twist.
+	var span := palm - pin
+	var guide := _chest.basis * Vector3(-.14, -.49, sign_arm * .77)
+	var bend := guide.slide(span.normalized()).normalized()
+	var height := sqrt(maxf(.0004, .386 * .386 - .25 * span.length_squared()))
+	var elbow := pin + span * .5 + bend * height
+	var cast_elbow := _legs.position + casting * Vector3(.311, -.226, .343 * sign_arm)
+	elbow = cast_elbow.lerp(elbow, transfer)
+	_bone(_upper[side], pin, elbow)
+	_bone(_fore[side], elbow, palm)
+	var wrist := casting * Basis(Quaternion(Z, axis * sign_arm))
+	_hands[side].transform = Transform3D(wrist.slerp(basis, transfer), palm)
+
+
+func _bone(part: Node3D, start: Vector3, end: Vector3) -> void:
+	var span := end - start
+	var rot := Basis(Quaternion(Z, span.normalized()))
+	rot.z *= span.length() / .38
+	part.transform = Transform3D(rot, start)
+
+
+func _begin(part: Node3D, label: String) -> void:
+	add_child(part)
+	part.name = label
+	_space = Transform3D.IDENTITY
+	_brush.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 
 func _finish(parent: Node3D, label: String) -> void:
@@ -297,21 +434,6 @@ func _outfit(level: int, has_pal: bool) -> void:
 		var tie: Vector3 = buoy + horizontal * .189 * s + U * .194
 		_tube(tie - Z * .21, tie, .024, LINEN)
 		_ball(tie, .033, LINEN)
-	# An angled dip net with woven twine.
-	var pivot := Vector3(-2.05, 1.15, -.24)
-	var stem := Vector3(-.66, .75, 0)
-	var normal := Vector3(.75, .66, 0)
-	_tube(pivot + stem * -.4, pivot - stem * 1.34, .032, WOOD)
-	_tube(pivot + stem * -.4, pivot - stem * .61, .044, BRASS)
-	for i in range(-3, 4):
-		var f := i * .24
-		var w := sqrt(1. - f * f)
-		for a in [-1., 1.]:
-			var dir: Vector3 = normal * .326 * f + stem * .401 * w * a
-			_tube(pivot + dir, pivot + normal * .19 * f - Z * .18, .008, LINEN)
-			dir = stem * .401 * f + normal * .326 * w * a
-			_tube(pivot + dir, pivot + stem * .23 * f - Z * .18, .008, LINEN)
-	_ring(pivot, normal * .326, stem * .401, .025, HONEY)
 	# Enamel camping lantern.
 	var lamp := Vector3(-1.68, .52, .32)
 	_tube(lamp, lamp + U * .064, .137, INK)
@@ -334,22 +456,113 @@ func _outfit(level: int, has_pal: bool) -> void:
 		_block(Vector3(-2.293, .769, -.21), Vector3(.394, .331, .335), CORAL)
 		_block(Vector3(-2.293, .688, -.21), Vector3(.401, .061, .344), LINEN)
 		_tube(Vector3(-2.29, .76, -.21), Vector3(-1.97, .71, .18), .034, INK)
-	if level >= 2:
-		# Nautical pennant.
-		var p := Vector3(-1.95, .51, .22)
-		_tube(p, p + U * 1.5, .028, WOOD)
-		_ball(p + U * 1.52, .06, BRASS)
-		p += U * 1.45
-		_quad(p, p - X * .53 - U * .12, p - U * .292, p - U * .291, CORAL)
-		_quad(p, p - U * .292, p - X * .53 - U * .12, p - X * .53 - U * .12, CORAL)
-		_block(p - U * .124 - X * .097, Vector3(.053, .211, .022), LINEN)
 	if level >= 3:
 		for i in 5:
 			var ornament := _station(-.245 + .125 * i, .69, 1., .051)
 			_block(ornament, Vector3(.089, .089, .025), BRASS, Basis(Z, PI * .25))
 
 
-func _fisher() -> void:
+func _pennant() -> void:
+	_tube(Vector3.ZERO, U * 1.5, .028, WOOD)
+	_ball(U * 1.52, .06, BRASS)
+	var p := U * 1.45
+	_quad(p, p - X * .53 - U * .12, p - U * .292, p - U * .291, CORAL)
+	_quad(p, p - U * .292, p - X * .53 - U * .12, p - X * .53 - U * .12, CORAL)
+	_block(p - U * .124 - X * .097, Vector3(.053, .211, .022), LINEN)
+
+
+func _build_oars() -> void:
+	for side in 2:
+		var sign_z := -1. if side == 0 else 1.
+		var pin := Vector3(-.91, .835, 1.08 * sign_z)
+		var foot := _station(-.91 / 2.2, 1., sign_z)
+		_brush.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_block(foot + U * .025, Vector3(.207, .066, .164), BRASS)
+		_tube(foot, pin - U * .15, .082, WOOD, .071)
+		_tube(pin - U * .168, pin - U * .067, .065, BRASS)
+		_ring(pin, X * .091, U * .091, .027, BRASS, false, 14)
+		_finish(self, "Oarlock%d" % side)
+
+		var oar := Node3D.new()
+		_oars.append(oar)
+		_begin(oar, "Oar%d" % side)
+		oar.position = pin
+		_tube(-Z * .92, -Z * .605, .049, WOOD, .055, 12)
+		_ball(-Z * .917, .058, BIRCH)
+		_tube(-Z * .626, Z * 1.745, .059, HONEY, .046, 12)
+		_tube(-Z * .624, -Z * .58, .062, BRASS)
+		_tube(-Z * .16, Z * .16, .069, DARK)
+		_tube(-Z * .193, -Z * .155, .078, BRASS)
+		_tube(Z * .155, Z * .193, .078, BRASS)
+		_tube(Z * 1.27, Z * 1.38, .056, TEAL)
+		_tube(Z * 1.36, Z * 1.4, .056, LINEN)
+		_paddle()
+		_finish(oar, "Ash")
+
+		var upper := Node3D.new()
+		_upper.append(upper)
+		_begin(upper, "Upper%d" % side)
+		_ball(Vector3.ZERO, .165, coat, 14)
+		_tube(Vector3.ZERO, Z * .38, .162, coat, .17, 14)
+		_ball(Z * .38, .171, coat, 14)
+		_finish(upper, "Sleeve")
+		var fore := Node3D.new()
+		_fore.append(fore)
+		_begin(fore, "Lower%d" % side)
+		_tube(Vector3.ZERO, Z * .292, .168, coat, .139, 14)
+		_tube(Z * .29, Z * .38, .112, TEAL)
+		_tube(Z * .292, Z * .32, .143, BRASS, .137, 14)
+		_finish(fore, "Cuff")
+		var hand := Node3D.new()
+		_hands.append(hand)
+		_begin(hand, "Hand%d" % side)
+		_ball(Vector3.ZERO, .124, SKIN, 14)
+		_ball(U * .087 - Z * .06, .059, SKIN)
+		_finish(hand, "Grip")
+
+
+func _paddle() -> void:
+	# Oval cross sections flatten into the blade. The painted bands follow
+	# the same surface so the accents remain flush as the oar feathers.
+	var sections := [
+		Vector3(.047, .047, 1.44), Vector3(.05, .087, 1.594),
+		Vector3(.042, .147, 1.78), Vector3(.035, .176, 2.099),
+		Vector3(.034, .178, 2.15), Vector3(.033, .18, 2.248),
+		Vector3(.032, .181, 2.28), Vector3(.029, .178, 2.345),
+		Vector3(.025, .151, 2.403), Vector3(.016, .092, 2.442),
+		Vector3(.001, .001, 2.46)
+	]
+	var paint := [HONEY, HONEY, BIRCH, LINEN, TEAL, LINEN, CORAL, CORAL, CORAL, CORAL]
+	for i in paint.size():
+		var a: Vector3 = sections[i]
+		var b: Vector3 = sections[i + 1]
+		for j in 12:
+			var t := TAU * j / 12.
+			var s := TAU * (j + 1) / 12.
+			var p := Vector3(cos(t), sin(t), 1.)
+			var q := Vector3(cos(s), sin(s), 1.)
+			_quad(a * p, b * p, b * q, a * q, paint[i])
+
+
+func _dip_net() -> void:
+	# An angled dip net with woven twine.
+	var pivot := Vector3(-2.05, 1.15, -.24)
+	var stem := Vector3(-.66, .75, 0)
+	var normal := Vector3(.75, .66, 0)
+	_tube(pivot + stem * -.4, pivot - stem * 1.34, .032, WOOD)
+	_tube(pivot + stem * -.4, pivot - stem * .61, .044, BRASS)
+	for i in range(-3, 4):
+		var f := i * .24
+		var w := sqrt(1. - f * f)
+		for a in [-1., 1.]:
+			var dir: Vector3 = normal * .326 * f + stem * .401 * w * a
+			_tube(pivot + dir, pivot + normal * .19 * f - Z * .18, .008, LINEN)
+			dir = stem * .401 * f + normal * .326 * w * a
+			_tube(pivot + dir, pivot + stem * .23 * f - Z * .18, .008, LINEN)
+	_ring(pivot, normal * .326, stem * .401, .025, HONEY)
+
+
+func _boots() -> void:
 	# Coordinates here are relative to the shoulders, facing down local X.
 	for side: float in [-1., 1.]:
 		var hip := Vector3(.03, -.516, .176 * side)
@@ -362,6 +575,9 @@ func _fisher() -> void:
 		_tube(knee - U * .217, knee - U * .273, .166, Color("36887a"))
 		_oval(knee - U * .454 + X * .07, Vector3(.244, .134, .15), TEAL)
 		_oval(knee - U * .539 + X * .07, Vector3(.251, .057, .156), INK)
+
+
+func _raincoat() -> void:
 	# Oilskin coat, hem, front placket and hood.
 	_tube(-U * .518, -U * .475, .435, BRASS, .439, 20)
 	_tube(-U * .486, -U * .037, .441, coat, .341, 20)
@@ -372,6 +588,9 @@ func _fisher() -> void:
 	_oval(Vector3(-.313, -.02, 0), Vector3(.211, .253, .389), BRASS, 16)
 	_ring(-U * .057, X * .297, Z * .321, .083, CORAL, false, 16)
 	_oval(Vector3(.268, -.157, .139), Vector3(.071, .145, .083), CORAL, 12, Basis(Z, .39))
+
+
+func _fisher() -> void:
 	# Rounded cheeks and hair, long fringe parted to one side.
 	var face := Vector3(.031, .493, 0)
 	_oval(face - X * .121, Vector3(.535, .524, .566), HAIR, 24)
@@ -426,21 +645,8 @@ func _fisher() -> void:
 
 
 func _pole(level: int) -> void:
-	var axis := Vector3(.7, .451, -.6).normalized()
-	var hand := Vector3(.652, -.134, .039)
-	for side: float in [-1., 1.]:
-		var shoulder := Vector3(.048, -.031, .286 * side)
-		var elbow := Vector3(.311, -.226, .343 * side)
-		var glove := hand - axis * side * .138 + Z * side * .059
-		var cuff := elbow.lerp(glove, .768)
-		_ball(shoulder, .165, coat, 14)
-		_tube(shoulder, elbow, .162, coat, .17, 14)
-		_ball(elbow, .171, coat, 14)
-		_tube(elbow, cuff, .168, coat, .139, 14)
-		_tube(cuff, glove, .112, TEAL)
-		_tube(cuff, cuff.lerp(glove, .32), .143, BRASS, .137, 14)
-		_ball(glove, .124, SKIN, 14)
-		_ball(glove + U * .08 + axis * side * .047, .059, SKIN)
+	var axis := ROD_AXIS.normalized()
+	var hand := GRIP
 	var reel := hand + axis * .329 - U * .094
 	var transverse := Vector3(-axis.z, 0, axis.x).normalized()
 	_tube(reel + U * .151, reel, .018, INK)

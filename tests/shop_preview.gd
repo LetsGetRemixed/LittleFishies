@@ -25,11 +25,25 @@ func run():
 	shop.gift()
 	await shot("present")
 	game.d.coins = 1000
+	for id in [0, 5, 10, 30, 40, 60, 61, 120, 121, 122, 123]:
+		game.game.land(
+			{"id": id, "price": 18, "weight": .4, "length": 21.5, "stars": 4 if id < 60 else 3}
+		)
 	for tab in range(4):
 		shop.choose(tab, [5, 2, 3, 2][tab])
 		await shot("shelf" + str(tab))
+	game.hooked = {"id": 124, "price": 21, "weight": .42, "length": 24.0, "stars": 5}
+	var before = game.game.milestones()
+	game.first = game.game.land(game.hooked)
+	game.open("caught")
+	game.ui.show_unlocks(game.game.newly_unlocked(before))
+	await shot("unlock-notice")
+	game.open("shop")
+	shop = game.ui.shop_view
 	shop.purchase()
 	await shot("equipped")
+	for id in range(62, 66):
+		game.game.land({"id": id, "price": 20, "weight": .3, "length": 21.0, "stars": 3})
 	shop.choose(2, 3)
 	shop.preview()
 	await shot("try")

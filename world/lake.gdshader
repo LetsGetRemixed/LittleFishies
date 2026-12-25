@@ -8,6 +8,11 @@ uniform vec2 hull;
 uniform vec2 bob;
 uniform float yaw;
 uniform float splash;
+uniform float speed;
+uniform vec3 port;
+uniform vec3 starboard;
+uniform vec2 shoal;
+uniform float cruising;
 varying vec2 pos;
 
 float hash(vec2 p){
@@ -44,6 +49,20 @@ void fragment(){
     float h = length(d*vec2(0.46,1.22))+wave*0.08;
     c *= 0.64+0.36*smoothstep(0.84,1.31,h);
     float ripples = (1.-smoothstep(0.001,0.037,abs(h-1.11-0.023*sin(5.*t))))*smoothstep(0.4,0.66,n);
+    if (cruising > 0.0) {
+        float aft = -d.x * sign(speed);
+        float wake = abs(d.y) - .95 - .31*aft - .21*(v-.5);
+        float foam = 1.-smoothstep(.03,.20,abs(wake));
+        foam += .48*(1.-smoothstep(.02,.15,abs(wake+.47)));
+        ripples += foam*smoothstep(-.6,.5,aft)*(1.-smoothstep(1.,7.,aft))*abs(speed)*(.35+n);
+        ripples += ring(distance(pos,port.xy)*.85+.04*v,port.z);
+        ripples += ring(distance(pos,starboard.xy)*.85+.04*v,starboard.z);
+        float pool = distance(pos,shoal);
+        float glint = smoothstep(.49,.67,n)*smoothstep(.46,.6,v);
+        ripples += glint*(1.-smoothstep(.5,2.6,pool));
+        float ring_a = ring(pool*.5,fract(t*.8)) + ring(pool*.5,fract(t*.8+.25));
+        c = mix(c,vec3(1.,.91,.49),clamp((ring_a+glint*.25)*(1.-smoothstep(1.,2.,pool)),0.,1.));
+    }
     float r = distance(pos,bob)+0.019*v;
     ripples += ring(r,fract(t*1.3))*0.86 + ring(r,fract(t*1.3+0.5))*0.6 + ring(r*0.54,1.-splash)*splash;
     float fleck = smoothstep(0.74,0.81,wave)*0.8+smoothstep(0.64,0.66,wave)*0.14;

@@ -30,7 +30,75 @@ func click(x: int, y: int):
 	await process_frame
 
 
+func specimen(id: int, stars: int = 3) -> Dictionary:
+	return {"id": id, "stars": stars, "length": 32.0, "weight": .53, "price": 23}
+
+
+func has_art(shop: Control, key: String) -> bool:
+	for picture in shop.find_children("*", "TextureRect", true, false):
+		if picture.texture and picture.texture.resource_path == "res://art/shop/" + key + ".svg":
+			return true
+	return false
+
+
+func check_goals():
+	# Reach each goal in isolation. Catches and discoveries have different rules.
+	var cases := {
+		"frog": [0, 1, 2],
+		"bunny": range(60, 66),
+		"cat": range(120, 128),
+		"bee": range(5),
+		"duck": [0, 0, 0, 0, 0],
+		"kitten": range(12),
+		"toad": [0, 5, 10, 30, 40, 45],
+		"seal": range(10),
+		"penguin": range(180, 190)
+	}
+	for tab in [Stock.OUTFITS, Stock.PALS]:
+		for n in range(1, 6):
+			var g := Progress.new()
+			g.saving = false
+			g.data.coins = 20000
+			var item := g.shop_item(tab, n)
+			var key: String = item.key
+			check(item.locked and not g.purchase(tab, n), "starts locked " + key)
+			var before: Dictionary
+			if key == "berry":
+				before = g.milestones()
+				g.upgrade("house")
+			else:
+				var stars := 5 if key == "bee" else (4 if key == "seal" else 3)
+				if stars >= 4:
+					g.land(specimen(0, stars - 1))
+					g.land(specimen(0, stars))
+					g.land(specimen(0, stars))
+					check(g.shop_item(tab, n).current == 1, "one best per species " + key)
+				for id in cases[key]:
+					check(not g.purchase(tab, n), "blocked before goal " + key)
+					before = g.milestones()
+					g.land(specimen(id, stars))
+			var notices := g.newly_unlocked(before)
+			check(notices.any(func(entry): return entry.key == key), "unlock notice " + key)
+			g.sell()
+			g.sleep()
+			item = g.shop_item(tab, n)
+			check(not item.locked and not item.owned and item.cost > 0, "persistent eligibility " + key)
+			var coins: int = g.data.coins
+			g.data.coins = 0
+			check(not g.purchase(tab, n), "still needs coins " + key)
+			g.data.coins = coins
+			check(g.purchase(tab, n) and g.data.coins == coins - item.price, "paid unlock " + key)
+			# Simulate a purchase from before goals were introduced.
+			g.data.book.clear()
+			g.data.house = 0
+			check(
+				g.purchase(tab, 0) and g.purchase(tab, n) and g.data.coins == coins - item.price,
+				"keep old purchase " + key
+			)
+
+
 func run():
+	check_goals()
 	var main = load("res://main.tscn").instantiate()
 	main.tests = true
 	root.add_child(main)
@@ -41,6 +109,11 @@ func run():
 	check(not g.saving, "test isolation")
 	await click(1261, 714)
 	check(main.panel == "shop", "shop button")
+	var shop = main.ui.shop_view
+	check(
+		has_art(shop, "rod1") and not has_art(shop, "rod2") and not has_art(shop, "boat3"),
+		"gear artwork"
+	)
 	await click(720, 92)
 	check(d.coins == 12 and d.bait == 1 and g.daily_gift().is_empty(), "one gift per day")
 	g.sleep()
@@ -49,8 +122,27 @@ func run():
 	d.coins = 20000
 	await click(995, 174)
 	await click(889, 569)
+	check(has_art(shop, "yellow") and not has_art(shop, "cat"), "locked outfit hidden")
 	await click(321, 641)
-	check(main.ui.shop_view.previewing and main.lake.skiff.look == "cat", "preview before buying")
+	shop.preview()
+	check(not shop.previewing and main.lake.skiff.look == "yellow", "locked preview blocked")
+	await click(320, 696)
+	check(d.outfit == "yellow" and d.coins == 20000 and d.owned.is_empty(), "locked store button")
+	shop.choose(Stock.PALS, 2)
+	shop.preview()
+	check(not shop.previewing and not has_art(shop, "kitten"), "locked buddy hidden")
+	for id in range(120, 128):
+		g.land(specimen(id))
+	for id in range(4):
+		g.land(specimen(id))
+	shop.choose(Stock.OUTFITS, 4)
+	check(has_art(shop, "cat") and not has_art(shop, "bunny"), "unlocked art before buying")
+	await click(321, 641)
+	check(shop.previewing and main.lake.skiff.look == "cat", "unlocked preview before buying")
+	await click(1088, 733)
+	check(shop.selected == 0 and main.lake.skiff.look == "yellow", "skip locked outfit forwards")
+	await click(333, 733)
+	check(shop.selected == 4 and main.lake.skiff.look == "cat", "skip locked outfit backwards")
 	check(d.outfit == "yellow" and d.coins == 20000, "preview leaves save alone")
 	main.back()
 	check(main.lake.skiff.look == "yellow" and main.lake.camera.fov == 39, "restore after preview")
@@ -58,7 +150,11 @@ func run():
 	check(d.outfit == "cat" and d.coins == 19770, "outfit purchase")
 	await click(1170, 177)
 	await click(1149, 347)
+	check(has_art(shop, "kitten") and not has_art(shop, "penguin"), "unlocked buddy before buying")
 	await click(321, 641)
+	shop.preview(1)
+	check(shop.selected == 0 and main.lake.skiff.buddy == null, "skip locked buddies")
+	shop.preview(-1)
 	await click(888, 728)
 	check(d.pal == "kitten" and main.lake.skiff.buddy != null, "buy from preview")
 	main.back()
@@ -68,6 +164,11 @@ func run():
 	check(main.panel == "shop" and main.ui.shop_view.tab == 3, "return from sales")
 	main.back()
 	check(not g.purchase(0, 1) and not g.purchase(0, 5), "upgrade prerequisites")
+	for id in [0, 1, 2, 3, 4, 5, 10, 30, 40, 45, 60, 61, 62, 63, 64, 65]:
+		g.land(specimen(id, 5))
+	for id in range(180, 190):
+		g.land(specimen(id))
+	g.upgrade("house")
 	for tab in range(4):
 		for i in range(6):
 			var item := g.shop_item(tab, i)
@@ -113,6 +214,8 @@ func run():
 		),
 		"legacy save"
 	)
+	check(migrated.shop_item(Stock.PALS, 5).available, "old book unlocks Pebble on load")
+	check(migrated.shop_item(Stock.OUTFITS, 2).available, "old cottage unlocks Strawberry on load")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(file_name))
 	for key in ["gold", "storm"]:
 		seed(221)

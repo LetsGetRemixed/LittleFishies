@@ -37,9 +37,11 @@ func change_tab(i: int):
 		pick = mini(game.data.rod, 2) if game.data.rod < 3 else 3 + mini(game.data.boat, 2)
 	else:
 		for n in range(1, 6):
-			if not game.shop_item(i, n).owned:
+			var item := game.shop_item(i, n)
+			if not item.owned and (pick == 0 or not item.locked):
 				pick = n
-				break
+				if not item.locked:
+					break
 		if pick == 0:
 			pick = Stock.index_of(i, game.data[Stock.SLOTS[i]])
 	choose(i, pick)
@@ -60,8 +62,18 @@ func purchase():
 
 
 func preview(step: int = 0):
+	if tab not in [Stock.OUTFITS, Stock.PALS]:
+		return
+	var choices: Array[int] = []
+	for i in range(Stock.ITEMS[tab].size()):
+		if not game.shop_item(tab, i).locked:
+			choices.append(i)
+	var position_in_list := choices.find(selected)
+	if position_in_list < 0:
+		return
+	position_in_list = posmod(position_in_list + step, choices.size())
+	selected = choices[position_in_list]
 	previewing = true
-	selected = posmod(selected + step, 6)
 	var item := game.shop_item(tab, selected)
 	var display := game.data.duplicate()
 	display[Stock.SLOTS[tab]] = item.key
@@ -70,10 +82,12 @@ func preview(step: int = 0):
 	button(self, "Back to shop", 34, 28, 218, 58, leave_preview, CREAM, 24, 28)
 	coin(self, game.data.coins, 1256, 28)
 	var row = box(self, 284, 685, 872, 97, CREAM, 34, 3, INK, 4)
-	button(row, "<", 19, 19, 59, 58, preview.bind(-1), SEA, 29, 25)
-	button(row, ">", 790, 19, 59, 58, preview.bind(1), SEA, 29, 25)
+	if choices.size() > 1:
+		button(row, "<", 19, 19, 59, 58, preview.bind(-1), SEA, 29, 25)
+		button(row, ">", 790, 19, 59, 58, preview.bind(1), SEA, 29, 25)
 	label(row, item.name, 87, 9, 371, 46, 32, INK, true)
-	label(row, "%s   •   %d of 6" % [Stock.TABS[tab], selected + 1], 87, 53, 371, 33, 18, TEAL)
+	var subtitle := "%s   •   %d of %d" % [Stock.TABS[tab], position_in_list + 1, choices.size()]
+	label(row, subtitle, 87, 53, 371, 33, 18, TEAL)
 	button(row, button_text(item), 475, 18, 283, 60, purchase, GOLD, 23, 27, not item.available)
 
 
@@ -169,9 +183,19 @@ func details(p: Control, item: Dictionary):
 	var heading: String = notice if notice != "" else item.name
 	label(p, heading, 38, 461, 309, 42, 28, TEAL, true)
 	var cosmetic := tab == Stock.PALS or tab == Stock.OUTFITS
-	var desc = label(p, item.description, 50, 500, 285, 76 if cosmetic else 108, 18, MUTED)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if cosmetic:
+	if cosmetic and item.locked:
+		var goal = label(p, item.requirement, 50, 499, 285, 52, 18, INK)
+		goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box(p, 58, 558, 190, 12, SAND, 6)
+		if item.current > 0:
+			box(p, 58, 558, 190.0 * item.current / item.goal, 12, TEAL, 6)
+		label(p, "%d / %d" % [item.current, item.goal], 248, 548, 82, 30, 18, TEAL, true)
+	else:
+		var desc = label(p, item.description, 50, 500, 285, 76 if cosmetic else 108, 18, MUTED)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if cosmetic and item.locked:
+		label(p, "Unlock to reveal", 57, 579, 270, 42, 20, MUTED, true)
+	elif cosmetic:
 		button(p, "Preview on boat", 57, 579, 270, 42, preview, SEA, 21, 19)
 	button(
 		p,
@@ -193,7 +217,7 @@ func button_text(item: Dictionary) -> String:
 	if item.equipped:
 		caption = "Equipped"
 	elif item.locked:
-		caption = "Locked"
+		caption = "Locked   •   %d coins" % item.cost
 	elif item.owned:
 		caption = "Upgraded" if tab == 0 else "Equip"
 	elif game.data.coins < item.cost:
@@ -216,21 +240,24 @@ func card(p: Control, i: int):
 		"normal", style(Color("ffdf89") if active else PAPER, 24, 4 if active else 2, outline, 3)
 	)
 	b.add_theme_stylebox_override("hover", style(Color("ffeaba"), 24, 3, Color("ac6030"), 4))
-	var tint := Color(TINT[(i + tab * 2) % 6])
-	box(b, 12, 12, 222, 134, tint, 16)
-	var picture: String = item.key + str(item.tier) if tab == 0 else item.key
-	var image_rect = icon(b, "shop/" + picture, 29, 14, 188)
-	image_rect.size.y = 131
-	image_rect.pivot_offset = image_rect.size * .5
-	if active:
-		image_rect.scale = Vector2.ONE * .91
-		(
-			image_rect
-			. create_tween()
-			. tween_property(image_rect, "scale", Vector2.ONE, .28)
-			. set_trans(Tween.TRANS_BACK)
-			. set_ease(Tween.EASE_OUT)
-		)
+	if item.locked:
+		box(b, 12, 12, 222, 134, Color("e6ddc9"), 16)
+		icon(b, "lock", 88, 44, 70)
+	else:
+		box(b, 12, 12, 222, 134, Color(TINT[(i + tab * 2) % 6]), 16)
+		var picture: String = item.key + str(item.tier) if tab == Stock.GEAR else item.key
+		var image_rect = icon(b, "shop/" + picture, 29, 14, 188)
+		image_rect.size.y = 131
+		image_rect.pivot_offset = image_rect.size * .5
+		if active:
+			image_rect.scale = Vector2.ONE * .91
+			(
+				image_rect
+				. create_tween()
+				. tween_property(image_rect, "scale", Vector2.ONE, .28)
+				. set_trans(Tween.TRANS_BACK)
+				. set_ease(Tween.EASE_OUT)
+			)
 	label(b, item.name, 3, 151, 240, 39, 26, INK, true)
 	if item.equipped or item.owned:
 		box(b, 47, 195, 152, 34, SEA if item.equipped else SAND, 17)
@@ -238,10 +265,17 @@ func card(p: Control, i: int):
 	else:
 		var cost_text := str(item.price)
 		var start := 123 - ((37 + cost_text.length() * 14) / 2.0)
-		if item.locked:
+		if item.locked or item.has("requirement"):
 			start = 122
 		icon(b, "coin", start, 195, 34)
 		label(b, cost_text, start + 38, 192, 100, 39, 23, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
 		if item.locked:
 			box(b, 26, 198, 85, 28, SAND, 14)
-			label(b, "Locked", 26, 197, 85, 28, 16, MUTED, true)
+			if item.has("requirement"):
+				label(b, "%d / %d" % [item.current, item.goal], 26, 197, 85, 28, 17, MUTED, true)
+				b.tooltip_text = item.requirement
+			else:
+				label(b, "Locked", 26, 197, 85, 28, 16, MUTED, true)
+		elif item.has("requirement"):
+			box(b, 17, 198, 98, 28, SEA, 14)
+			label(b, "Unlocked", 17, 197, 98, 28, 16, TEAL, true)

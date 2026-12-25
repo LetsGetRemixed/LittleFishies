@@ -55,6 +55,10 @@ func setup(area: int, home: bool):
 				if i % 3 == 0:
 					p += Vector3(side * 1.4, 0, -4.35)
 				lily(p, rng.randf_range(0.12, 0.31), i % 6 == 0)
+	bake()
+
+
+func bake():
 	var mesh := MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
@@ -193,8 +197,7 @@ func lily(p: Vector3, r: float, bloom: bool):
 		mound(p + Vector3.UP * 0.096, Vector3.ONE * 0.053, "ffbd3a")
 
 
-func landmark():
-	var p := Vector3(-6.4, 0.58, -9.1)
+func landmark(p := Vector3(-6.4, 0.58, -9.1)):
 	if zone == 1:
 		for i in range(5):
 			band(

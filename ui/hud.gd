@@ -1,5 +1,11 @@
 extends "res://ui/paper.gd"
 
+const River = preload("res://world/river.gd")
+const RiverMap = preload("res://ui/river_map.gd")
+var compass:RiverMap
+var river_title:Label
+var directions:Label
+var tally:Label
 const Progress = preload("res://progress.gd")
 const Fight = preload("res://fish/fight.gd")
 const ZONES = Progress.ZONES
@@ -79,6 +85,25 @@ func draw_menu():
 		)
 
 
+func show_unlocks(items: Array[Dictionary]):
+	for i in range(items.size()):
+		var item := items[i]
+		var card := box(self, 1042, 128 + i * 112, 352, 98, CREAM, 25, 3, INK, 4)
+		box(card, 12, 12, 94, 74, SEA, 18)
+		icon(card, "shop/" + item.key, 13, 17, 92).size.y = 64
+		label(card, "Unlocked at Pip's!", 116, 9, 226, 34, 20, TEAL, true)
+		label(card, item.name, 111, 40, 229, 43, 28, INK, true)
+		card.pivot_offset = card.size * .5
+		card.scale = Vector2.ONE * .8
+		(
+			card
+			. create_tween()
+			. tween_property(card, "scale", Vector2.ONE, .28)
+			. set_trans(Tween.TRANS_BACK)
+			. set_ease(Tween.EASE_OUT)
+		)
+
+
 func day():
 	box(self, 32, 28, 203, 76, CREAM, 38, 3, INK, 3)
 	icon(self, "sun", 44, 36, 58)
@@ -102,14 +127,77 @@ func nav(symbol: String, title: String, x: int, key: String):
 		label(b, num, 78 - w * .5, -9, w, 32, 19, INK, true)
 
 
+func rowing():
+	var frame = box(self,32,28,212,248,CREAM,20,3,INK,4)
+	var clip = box(frame,11,11,190,190,TEAL,2)
+	clip.clip_contents = true
+	compass = RiverMap.new()
+	compass.river = main.river
+	compass.d = d
+	place(clip,compass,2,2,186,186)
+	box(frame,17,17,27,27,CREAM,14,2,INK)
+	label(frame,"N",17,16,27,27,18,INK,true)
+	tally = label(frame,"",5,202,202,39,20,TEAL,true)
+	river_title = label(self,"",420,20,600,60,43,PAPER,true,HORIZONTAL_ALIGNMENT_CENTER,8)
+	directions = label(self,"",320,78,800,39,23,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,6)
+	coin(self,d.coins,1193,32)
+	var settings = button(self,"",1350,32,58,57,go("menu"),CREAM,20,27)
+	icon(settings,"menu",12,11,34)
+	nav("map","Travel",36,"M")
+	var hints = box(self,139,687,381,73,Color("21454dce"),20)
+	label(hints,"W / S   Row      A / D   Steer",0,3,381,34,21,PAPER,true)
+	label(hints,"Hold left to steer   •   Right-drag to look",0,35,381,29,16,CREAM)
+	button(self,"Anchor   R",950,695,180,62,main.toggle_row,CREAM,24,29)
+	var cast = button(self,"",1146,687,257,78,main.act,GOLD,24,38)
+	icon(cast,"bobber",11,10,55)
+	label(cast,"Fish here",60,0,121,77,28,INK,true)
+	box(cast,183,22,61,33,Color("ffeba6"),10,2,INK)
+	label(cast,"SPACE",183,22,61,33,14)
+	update_river()
+
+func update_river():
+	var r:River = main.river
+	compass.queue_redraw()
+	tally.text = "%d / 12 fishing holes" % d.explored.size()
+	river_title.text = River.HOLES[r.spot][0] if r.spot >= 0 else ZONES[d.zone]
+	if r.blocked and d.boat < 3:
+		directions.text = "Upgrade to %s at Pip’s to pass the buoys" % BOATS[d.boat+1]
+	elif r.spot >= 0:
+		directions.text = ZONES[d.zone] + "   •   Fish here for +20% value"
+	else:
+		var along := -r.pos.y
+		var next := r.nearest
+		if River.HOLES[next][1] < along and next+1 < River.HOLES.size() and River.HOLES[next+1][1] < (d.boat+1)*River.LENGTH:
+			next += 1
+		directions.text = "%s   •   %d m %s" % [River.HOLES[next][0],roundi(r.pos.distance_to(River.location(next))),"upriver" if River.HOLES[next][1]>along else "downriver"]
+
+func discover(i:int):
+	var card := box(self,1088,123,318,83,CREAM,23,3,INK,4)
+	icon(card,"pin",12,14,54)
+	label(card,"Added to Travel",70,9,230,26,17,TEAL)
+	label(card,River.HOLES[i][0],60,35,250,37,24,INK,true)
+	var tween := card.create_tween()
+	card.position.x = 1450
+	tween.tween_property(card,"position:x",1088.,.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(2.)
+	tween.tween_property(card,"modulate:a",0.,.4)
+	tween.tween_callback(card.queue_free)
+
 func fishing():
+	if main.river.rowing:
+		rowing()
+		return
 	day()
 	coin(self, d.coins, 1193, 32)
 	var settings = button(self, "", 1350, 32, 58, 57, go("menu"), CREAM, 20, 27)
 	icon(settings, "menu", 12, 11, 34)
 	settings.visible = main.stage == "idle"
-	label(self, ZONES[d.zone], 480, 23, 480, 59, 43, PAPER, true, HORIZONTAL_ALIGNMENT_CENTER, 8)
-	var spacing := Title.get_string_size(ZONES[d.zone], HORIZONTAL_ALIGNMENT_CENTER, -1, 43).x * .5 + 7
+	var title:String = ZONES[d.zone]
+	if main.lake.afloat and main.river.spot >= 0:
+		title = River.HOLES[main.river.spot][0]
+		label(self,ZONES[d.zone]+"   •   +20% catch value",420,78,600,39,22,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,6)
+	label(self, title, 480, 23, 480, 59, 43, PAPER, true, HORIZONTAL_ALIGNMENT_CENTER, 8)
+	var spacing := Title.get_string_size(title, HORIZONTAL_ALIGNMENT_CENTER, -1, 43).x * .5 + 7
 	var left = icon(self, "leaf", 670 - spacing, 26, 50)
 	left.flip_h = true
 	icon(self, "leaf", 720 + spacing, 26, 50)
@@ -146,6 +234,8 @@ func fishing():
 			nav("shop", "Shop", 1221, "S")
 			nav("home", "Home", 1323, "H")
 			action("Cast line")
+			var row = button(self,"Row   R",911,701,164,65,main.toggle_row,SEA,27,32)
+			row.tooltip_text = "Explore the river with WASD, arrow keys or the mouse"
 		"casting", "wait", "landing":
 			var words = {"casting": "Casting…", "wait": "Watching the bobber…", "landing": "Got one!"}
 			label(
@@ -426,7 +516,7 @@ func basket():
 
 
 func chart():
-	var p = window("Travel", "map", 763, 603, main.back)
+	var p = window("Travel", "map", 1110, 603, main.back)
 	label(
 		p,
 		"Your boat   •   " + BOATS[d.boat],
@@ -439,7 +529,19 @@ func chart():
 		false,
 		HORIZONTAL_ALIGNMENT_RIGHT
 	)
+	label(p,"Fishing holes   •   %d / 12" % d.explored.size(),735,31,274,45,24,TEAL,true)
 	for z in range(4):
+		var docked:bool = d.zone==z and not main.lake.afloat
+		for k in range(3):
+			var i := z*3+k
+			var known:bool = d.explored.has(i)
+			var name_text:String = River.HOLES[i][0] if known else "Undiscovered"
+			var b = button(p,name_text,740,105+z*116+k*36,329,33,main.visit.bind(i),SEA,18,13,not known)
+			if not known:
+				b.tooltip_text = "Row upstream to find this fishing hole"
+			else:
+				icon(b,"pin",12,4,25)
+				b.tooltip_text = "Return here to fish for +20% value"
 		var locked: bool = z > d.boat
 		var row = box(
 			p,
@@ -470,7 +572,7 @@ func chart():
 		else:
 			button(
 				row,
-				"Here" if d.zone == z else "Set sail",
+				"Here" if docked else "Set sail",
 				488,
 				24,
 				174,
@@ -479,7 +581,7 @@ func chart():
 				GOLD,
 				24,
 				22,
-				d.zone == z
+				docked
 			)
 
 
