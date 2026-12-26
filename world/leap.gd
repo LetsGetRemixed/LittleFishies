@@ -13,6 +13,8 @@ func setup(lake, catch_data: Dictionary):
 	origin = lake.target
 	var info := Catalog.get_fish(catch_data.id)
 	var colors: Array = Portrait.PALETTE[info.palette]
+	if catch_data.has("guardian"):
+		colors=Portrait.GUARDIAN_COLORS[catch_data.guardian]
 	var dark := Color(colors[0])
 	var base := Color(colors[1])
 	var light := Color(colors[2])

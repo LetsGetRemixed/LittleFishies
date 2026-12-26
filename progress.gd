@@ -12,6 +12,9 @@ const COSTS := {
 	"dock": [210, 880, 2100]
 }
 const DAY_LENGTH := 12
+const BOSSES := ["Briarfin", "Sunflare Marlin", "Chorus Veil", "Nova Leviathan"]
+const PARTS := ["Heartwood Keel", "Sunsteel Rudder", "Echo Compass", "Nova Lens"]
+const PORTRAITS := [57, 94, 149, 239]
 const START := {
 	"story": {},
 	"day": 1,
@@ -20,7 +23,8 @@ const START := {
 	"zone": 0,
 	"mooring": {},
 	"explored": [],
-	"outings": {},
+	"boss_days": {},
+	"boss_parts": {},
 	"boat": 0,
 	"rod": 0,
 	"house": 0,
@@ -240,6 +244,8 @@ func new_cast(hole := -1) -> Dictionary:
 		data.bait -= 1
 	data.casts += 1
 	var fish := Catalog.roll(data.zone, data.rod, bait, data.book, data.lure, hole)
+	if data.boss_parts.has(3):
+		fish.price = roundi(fish.price * 1.2)
 	save()
 	return fish
 
@@ -290,6 +296,7 @@ func migrate_home():
 
 
 func migrate_save(save: Dictionary):
+	save.erase("outings")
 	if not save.has("nursery"):
 		save.nursery = 0
 	if not save.has("dock"):
@@ -309,7 +316,24 @@ func cost(kind: String) -> int:
 	return COSTS[kind][data[kind]]
 
 
+func boss_ready(z: int) -> bool:
+	return z >= 0 and z <= data.boat and z < 4 and data.casts < DAY_LENGTH and not data.boss_parts.has(z) and data.boss_days.get(z,0) != data.day
+
+func begin_boss(z: int) -> bool:
+	if z != data.zone or not boss_ready(z): return false
+	# Reserve today's attempt before the first move, including on quit/reload.
+	data.boss_days[z] = data.day
+	save()
+	return true
+
+func claim_part(z: int):
+	if data.boss_days.get(z,0) != data.day or data.boss_parts.has(z): return
+	data.boss_parts[z] = data.day
+	save()
+
 func upgrade(kind: String) -> bool:
+	if kind == "boat" and not data.boss_parts.has(data.boat):
+		return false
 	var price := cost(kind)
 	if price < 0 or data.coins < price:
 		return false
@@ -381,6 +405,9 @@ func shop_item(tab: int, index: int) -> Dictionary:
 		if item.locked:
 			var names: Array = Stock.RODS if item.key == "rod" else Stock.BOATS
 			item.description = "Get the %s first. " % names[item.tier - 1] + item.description
+		elif item.key == "boat" and not item.owned and not data.boss_parts.has(current):
+			item.locked = true
+			item.description = "Needs the %s. Catch %s at the star on the %s map." % [PARTS[current], BOSSES[current], ZONES[current]]
 	else:
 		item.owned = index == 0 or data.owned.has(item.key)
 		item.equipped = data[Stock.SLOTS[tab]] == item.key

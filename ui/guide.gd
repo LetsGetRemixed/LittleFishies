@@ -24,7 +24,7 @@ const PAGES := {
 	[
 		"coin",
 		"Saving for the sea",
-		"Sell one fish or the whole basket. Bigger, heavier fish earn more stars and coins. Save %d coins for the Tide Runner at Pip’s shop."
+		"Sell your catch to save %d coins. Follow the star on your map and catch Briarfin for the Heartwood Keel. Pip needs both to build the Tide Runner."
 	],
 	"book":
 	[
@@ -48,7 +48,7 @@ const PAGES := {
 	[
 		"map",
 		"Find a fishing hole",
-		"Pick a question mark and choose Row to marker. Follow the gold dot to discover a fishing hole. You can return here to travel to any hole you’ve found or choose a harbor."
+		"Row to a question mark to unlock fast travel. Stars mark guardian coves. Press E at the pool to learn the fight. Each guardian gives you one attempt a day."
 	],
 	"home":
 	[

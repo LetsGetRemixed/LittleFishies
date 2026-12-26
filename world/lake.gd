@@ -1,5 +1,8 @@
 extends Node3D
 
+signal blade_dipped(side: int, point: Vector3, effort: float)
+var submerged := [false, false]
+
 const River = preload("res://world/river.gd")
 const RiverLand = preload("res://world/river_land.gd")
 const SEAT := Vector3(-1.42,0,0)
@@ -7,13 +10,30 @@ const FISHING_FOV := 39.0
 var rig := Node3D.new()
 var river := River.new()
 var terrain: RiverLand
+const Wildlife = preload("res://world/wildlife.gd")
+var wildlife: Wildlife
 var afloat := false
+const Guardian = preload("res://world/guardian.gd")
+var guardians:Array[Guardian]=[]
+const Duel = preload("res://world/duel.gd")
+var duel: Duel
+
+func stage_guardian(battle):
+	wildlife.rest()
+	for obj in glitter+swimmers+spray:
+		obj.hide()
+	duel=Duel.new(self,battle)
+
+func release_guardian():
+	if duel:
+		duel.close()
+		duel=null
+
+var player_data:Dictionary
 var blend := 0.
 var framing := 0.
 var view_yaw := 0.
 var clearance := 1.
-var has_ducklings := false
-var flock_view := 0.
 var ripples := [Vector3(0,0,1),Vector3(0,0,1)]
 var spray := []
 var cast_count := 0
@@ -26,6 +46,7 @@ const SKY_TOP := ["55bcf4", "79bbe4", "7075ca", "141d60"]
 const SKY_EDGE := ["ffeec2", "ffdaaf", "ffc5cc", "7e70cf"]
 const DEEP := ["087f93", "117597", "355ca2", "253974"]
 const SHORE := ["6de5d4", "80e6cf", "76e1f3", "9698fe"]
+const LEAVES := ["cddd63", "ff9642", "ffb7cf", "b3aeff"]
 const ZONE_FADE_SECONDS := 2.6
 # One weight per zone, so a change of course can start from the visible sky.
 var zone_mix := Vector4.ZERO
@@ -208,6 +229,7 @@ func glide_from_title(t: float, casts: int):
 
 
 func refresh(data: Dictionary, at_home: bool, instant_sky := false):
+	player_data=data
 	if home_tween:
 		home_tween.kill()
 	if not at_home:
@@ -215,6 +237,7 @@ func refresh(data: Dictionary, at_home: bool, instant_sky := false):
 	home = at_home
 	set_zone(0 if home else data.zone, data.casts, instant_sky)
 	afloat = not home and not data.mooring.is_empty()
+	water.set_shader_parameter("on_river", afloat)
 	if land:
 		land.queue_free()
 		land = null
@@ -223,6 +246,7 @@ func refresh(data: Dictionary, at_home: bool, instant_sky := false):
 		cottage = null
 	if terrain:
 		terrain.visible = afloat
+		wildlife.rest()
 	rig.transform = Transform3D.IDENTITY
 	camera.rotation = Vector3.ZERO
 	blend = 0.
@@ -233,6 +257,16 @@ func refresh(data: Dictionary, at_home: bool, instant_sky := false):
 			terrain = RiverLand.new()
 			add_child(terrain)
 			terrain.build(data.boat)
+			wildlife = Wildlife.new()
+			terrain.add_child(wildlife)
+			wildlife.populate(self)
+			water.set_shader_parameter("channel",terrain.channel_texture())
+			water.set_shader_parameter("falls",Vector2(terrain.falls_center.x,terrain.falls_center.z))
+			for z in 4:
+				var boss:=Guardian.new()
+				terrain.add_child(boss)
+				boss.setup(self,z)
+				guardians.append(boss)
 		terrain.unlock(data.boat)
 		terrain.stream(-river.pos.y)
 		framing = river.fishing_heading()
@@ -353,6 +387,7 @@ func set_time(casts: float):
 	var color := zone_color(SKY_EDGE).lerp(Color("ff9d80"), evening)
 	water.set_shader_parameter("deep", zone_color(DEEP))
 	water.set_shader_parameter("shore", zone_color(SHORE))
+	water.set_shader_parameter("leaf_tint", zone_color(LEAVES))
 	sky_mat.set_shader_parameter("starlight", zone_mix.z + deep)
 	sky_mat.set_shader_parameter("aurora_strength", deep)
 	sky_mat.set_shader_parameter("upper", zone_color(SKY_TOP).lerp(Color("7466b3"), evening))
@@ -390,23 +425,28 @@ func follow(dt:float):
 			space = i/10.
 			break
 	clearance = lerpf(clearance,space,1.-exp(-dt*9.))
-	flock_view = move_toward(flock_view, 1. if has_ducklings else 0., dt*1.6)
-	var dist := lerpf(4.25,8.3,clearance) + .85 * flock_view * clearance
-	var height := 4.7 + 1.55 * flock_view
+	var dist := lerpf(4.25,8.3,clearance)
+	var height := 4.7
 	camera.position = Vector3(0,3.63,10).lerp(SEAT+Vector3(0,3.63,10),u)
 	camera.position += Vector3(sin(yaw)*dist,(height-3.63)*u,cos(yaw)*dist-dist)
 	camera.position.z += (dist-10.)*u
-	camera.rotation = Vector3(lerpf(deg_to_rad(-8.36),-atan2(height-.95,dist)+.102-.128*flock_view,u),yaw,0)
-	camera.fov = lerpf(39.,49.+(1.-clearance)*9.+6.*flock_view,u)
+	camera.rotation = Vector3(lerpf(deg_to_rad(-8.36),-atan2(height-.95,dist)+.102,u),yaw,0)
+	camera.fov = lerpf(39.,54.+(1.-clearance)*8.,u)
 
 func oar_spray(dt:float):
 	for side in 2:
 		var ring:Vector3 = ripples[side]
 		ring.z = minf(1.,ring.z+dt*1.18)
-		if blend > .91:
+		if blend > .91 and river.rowing:
 			var blade := skiff.blade(side)
-			if blade.y < .045 and ring.z>.65:
+			if blade.y < .045 and not submerged[side]:
+				submerged[side] = true
 				ring = Vector3(blade.x,blade.z,0)
+				blade_dipped.emit(side,blade,absf(river.power[side]))
+			elif blade.y > .09:
+				submerged[side] = false
+		else:
+			submerged[side] = false
 		ripples[side] = ring
 		water.set_shader_parameter("port" if side==0 else "starboard",ring)
 		for i in 8:
@@ -426,9 +466,19 @@ func _process(delta):
 		set_time(cast_count)
 	clock += delta
 	var t := clock
+	if duel:
+		if duel.fight.main.tests or DisplayServer.window_is_focused():
+			duel.tick(delta)
+		return
 	if afloat:
+		for boss in guardians:
+			boss.visible = river.pos.distance_to(River.pool(boss.z))<64. and not player_data.boss_parts.has(boss.z) and player_data.boss_days.get(boss.z,0)!=player_data.day
+			if boss.visible:
+				boss.tick(t)
+				boss.rotation.y = atan2(river.pos.x-boss.position.x,river.pos.y-boss.position.z)
 		blend = move_toward(blend,1. if river.rowing else 0.,delta*1.45)
 		follow(delta)
+		wildlife.tick(delta)
 	sync_camera()
 	water.set_shader_parameter("cruising",blend)
 	water.set_shader_parameter("speed",river.speed/7.)
@@ -436,13 +486,13 @@ func _process(delta):
 	water.set_shader_parameter("hull",Vector2(skiff.global_position.x,skiff.global_position.z) if skiff.is_visible_in_tree() else Vector2(80,80))
 	if afloat:
 		water.set_shader_parameter("shoal",River.location(river.nearest))
-	oar_spray(delta)
 	skiff.position.y = sin(t * 1.8) * .031
 	skiff.rotation.z = sin(t * 1.5) * .013
 	skiff.rotation.x = cos(t * 1.92) * .027
 	if not home:
 		skiff.pose(pull)
 		skiff.row(river.phase, river.power.x, river.power.y, smoothstep(0.,1.,blend))
+	oar_spray(delta)
 	skiff.animate_pal(t, bite)
 	line.visible = not home and blend < .24
 	bob.visible = line.visible
@@ -459,18 +509,7 @@ func _process(delta):
 		"bob", Vector2(bob.global_position.x, bob.global_position.z) if cast > .99 else Vector2(80, 80)
 	)
 	if line.visible:
-		var mesh: ImmediateMesh = line.mesh
-		mesh.clear_surfaces()
-		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, line_mat)
-		var end := bob.position + Vector3.UP * .28
-		var side := Vector3.FORWARD.cross(end - tip).normalized() * .008
-		for i in range(19):
-			var u := i / 18.
-			var p := tip.lerp(end, u)
-			p.y -= sin(PI * u) * .21 * cast * (1 - pull)
-			mesh.surface_add_vertex(p - side)
-			mesh.surface_add_vertex(p + side)
-		mesh.surface_end()
+		draw_line_to(tip,bob.position+Vector3.UP*.28,.21*cast*(1.-pull),.008)
 	for i in range(glitter.size()):
 		var v := sin(t * 1.94 + i * 55.9)
 		glitter[i].visible = blend < .25 and v > .82
@@ -486,3 +525,17 @@ func _process(delta):
 			-4.6 + (i % 5) * 1.67 + .35 * sin(t * .96 + i)
 		)
 		f.rotation.y = (PI if dir == -1 else 0.) - .4 * cos(t * .96 + i) * dir + .11 * sin(t * 7 + i)
+
+
+func draw_line_to(tip: Vector3, end: Vector3, sag: float, width: float):
+	var mesh: ImmediateMesh = line.mesh
+	mesh.clear_surfaces()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, line_mat)
+	var side := Vector3.FORWARD.cross(end-tip).normalized()*width
+	for i in 19:
+		var u := i/18.
+		var p := tip.lerp(end,u)
+		p.y -= sin(PI*u)*sag
+		mesh.surface_add_vertex(p-side)
+		mesh.surface_add_vertex(p+side)
+	mesh.surface_end()

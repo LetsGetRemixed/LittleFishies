@@ -3,8 +3,6 @@ extends "res://ui/paper.gd"
 const River = preload("res://world/river.gd")
 const RiverMap = preload("res://ui/river_map.gd")
 const Travel = preload("res://ui/travel.gd")
-const Keepsake = preload("res://ui/keepsake.gd")
-var outing_coins: Label
 var travel: Travel
 var compass:RiverMap
 var river_title:Label
@@ -12,6 +10,9 @@ var directions:Label
 var tally:Label
 var harbor_action:Button
 var dock_action: Button
+var boss_action: Button
+const Boss = preload("res://ui/boss.gd")
+var battle: Boss
 const Progress = preload("res://progress.gd")
 const Fight = preload("res://fish/fight.gd")
 const ZONES = Progress.ZONES
@@ -73,6 +74,10 @@ func draw_menu():
 	opening = null
 	clear()
 	match main.panel:
+		"boss":
+			battle = Boss.new()
+			add_child(battle)
+			battle.setup(main)
 		"intro":
 			opening = Opening.new()
 			add_child(opening)
@@ -169,6 +174,7 @@ func boat_goal():
 	var headline := "Build the Tide Runner" if d.boat==0 else "Set sail for the open sea"
 	var note := "%d / %d coins" % [d.coins,cost]
 	if ready: note = "Ready at Pip’s shop"
+	if not d.boss_parts.has(0): note = "Catch Briarfin   •   Map star"
 	if d.boat>0: note = "Travel to Sunset Shoals"
 	var b := button(self,"",1034,112,293,82,open_goal,CREAM,18,23)
 	icon(b,"map" if d.boat>0 else "coin",12,16,49)
@@ -229,38 +235,12 @@ func nav(symbol: String, title: String, x: int, key: String):
 		label(b, num, 78 - w * .5, -9, w, 32, 19, INK, true)
 
 
-func journal_button(x: int, y: int):
-	var b := button(self, "", x, y, 187, 56, main.show_journal, CREAM, 21, 25)
-	var pic := Keepsake.new()
-	pic.kind = 12
-	place(b, pic, 6, 1, 53, 53)
-	label(b, "Journal", 60, 1, 84, 53, 23, INK, true)
-	box(b, 146, 12, 30, 31, SAND, 9, 2, INK)
-	label(b, "J", 146, 12, 30, 31, 17, INK, true)
-	b.tooltip_text = "Rescue ducklings and hunt for treasure"
-	for z in 4:
-		if main.outings.record(z).bottle:
-			box(b, 165, -4, 23, 23, CORAL, 12, 2, INK)
-			break
-
-
-func outing_notice(text: String):
-	var card := box(self, 495, 133, 450, 55, CREAM, 26, 3, INK, 4)
-	label(card, text, 4, 0, 442, 55, 23, TEAL, true)
-	outing_coins.text = str(d.coins)
-	var fx := card.create_tween()
-	fx.tween_interval(2.4)
-	fx.tween_property(card, "modulate:a", 0., .4)
-	fx.tween_callback(card.queue_free)
-
-
 func rowing():
 	var frame = box(self,32,28,212,248,CREAM,20,3,INK,4)
 	var clip = box(frame,11,11,190,190,TEAL,2)
 	clip.clip_contents = true
 	compass = RiverMap.new()
 	compass.river = main.river
-	compass.outings = main.outings
 	compass.d = d
 	place(clip,compass,2,2,186,186)
 	box(frame,17,17,27,27,CREAM,14,2,INK)
@@ -269,8 +249,6 @@ func rowing():
 	river_title = label(self,"",420,20,600,60,43,PAPER,true,HORIZONTAL_ALIGNMENT_CENTER,8)
 	directions = label(self,"",320,78,800,39,23,CREAM,true,HORIZONTAL_ALIGNMENT_CENTER,6)
 	coin(self,d.coins,1193,32)
-	outing_coins = get_child(-1)
-	journal_button(45, 291)
 	var settings = button(self,"",1350,32,58,57,go("menu"),CREAM,20,27)
 	icon(settings,"menu",12,11,34)
 	dev_chip(1350, 98)
@@ -291,6 +269,7 @@ func rowing():
 	label(dock_action, "Dock & go home", 67, 0, 206, 74, 26, INK, true)
 	box(dock_action, 276, 18, 39, 38, CREAM, 11, 2, INK)
 	label(dock_action, "E", 276, 18, 39, 38, 21, INK, true)
+	boss_action = button(self,"",545,685,350,75,main.challenge,GOLD,26,31)
 	update_river()
 
 func leave_harbor():
@@ -307,15 +286,20 @@ func update_river():
 	river_title.text = River.HOLES[r.spot][0] if r.spot >= 0 else ZONES[d.zone]
 	dock_action.visible = main.can_dock()
 	harbor_action.visible = not dock_action.visible and r.pos.y > 3.5 and sin(r.heading)<-.3
-	if dock_action.visible:
+	boss_action.visible = r.at_pool(d.zone)
+	if boss_action.visible:
+		river_title.text = River.COVES[d.zone]
+		directions.text = Progress.BOSSES[d.zone]
+		boss_action.text = "Challenge boss   E" if game.boss_ready(d.zone) else ("Part earned   E" if d.boss_parts.has(d.zone) else "Rest until tomorrow   E")
+	elif dock_action.visible:
 		river_title.text = "Cottage pier"
 		directions.text = "Welcome home!" if sin(r.heading) < 0 else "Willow Cove"
-	elif r.waypoint >= 0 or r.objective != Vector2.INF:
+	elif r.waypoint >= 0:
 		var delta := r.bearing_point() - r.pos
 		var angle := angle_difference(-r.heading, delta.angle())
 		var turn := "Straight ahead" if absf(angle) < .19 else ("Steer left" if angle < 0 else "Steer right")
 		var meters := roundi(River.Route.distance(r.course))
-		var goal: String = River.HOLES[r.waypoint][0] if r.waypoint >= 0 else r.objective_name
+		var goal:String = River.COVES[r.waypoint-12] if r.waypoint>=12 else River.HOLES[r.waypoint][0]
 		directions.text = "%s   •   %d m   •   %s" % [goal, meters, turn]
 	elif harbor_action.visible:
 		directions.text = "The open sea   •   Sunset Shoals" if d.boat>0 else "Build the Tide Runner to sail out to sea"
@@ -392,7 +376,6 @@ func fishing():
 				equipped.tooltip_text = lure.description
 			nav("book", "Book", 36, "B")
 			nav("basket", "Basket", 138, "I")
-			journal_button(245, 689)
 			nav("map", "Travel", 1119, "M")
 			nav("shop", "Shop", 1221, "S")
 			nav("home", "Home", 1323, "H")
@@ -700,7 +683,6 @@ func shop():
 
 func home():
 	day()
-	journal_button(260, 37)
 	coin(self, d.coins, 1261, 30)
 	var p = box(self, 37, 118, 495, 662, CREAM, 35, 4, INK, 6)
 	icon(p, "home", 26, 16, 52)

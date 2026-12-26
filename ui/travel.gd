@@ -41,6 +41,8 @@ static func marker_for(i: int) -> int:
 
 
 func location(id: int) -> Vector2:
+	if id >= 16:
+		return River.pool(id - 16)
 	if id % 4 == 0:
 		return River.launch_point(floori(id / 4.))
 	return River.location(hole(id))
@@ -66,14 +68,14 @@ func setup(controller):
 	main = controller
 	d = main.d
 	river = main.river
-	for id in 16:
+	for id in 20:
 		markers.append(Atlas.project(location(id)))
 	board = window("River map", "map", 1350, 754, main.back)
 	var vessel := label(
 		board, Stock.BOATS[d.boat], 391, 24, 259, 48, 23, TEAL, true, HORIZONTAL_ALIGNMENT_RIGHT
 	)
 	cancel = button(board, "Clear marker", 424, 24, 213, 48, clear_marker, CREAM, 21, 22)
-	cancel.visible = river.waypoint >= 0 or river.objective != Vector2.INF
+	cancel.visible = river.waypoint >= 0
 	vessel.visible = not cancel.visible
 	cancel.pressed.connect(vessel.show)
 	icon(board, "pin", 679, 27, 41)
@@ -153,16 +155,22 @@ func setup(controller):
 			)
 	)
 	detail = place(board, Control.new(), 27, 570, 1296, 154)
-	select(marker_for(river.waypoint) if river.waypoint >= 0 else nearby())
+	select(
+		(
+			16 + river.waypoint - 12
+			if river.waypoint >= 12
+			else (marker_for(river.waypoint) if river.waypoint >= 0 else nearby())
+		)
+	)
 	transform_map()
 
 
 func select(id: int, recenter := false):
-	selected = clampi(id, 0, 15)
+	selected = clampi(id, 0, 19)
 	if recenter and zoom > 1.:
 		offset = Atlas.SIZE * .5 - markers[selected] * zoom
 		transform_map()
-	var zone := floori(selected / 4.)
+	var zone := selected - 16 if selected >= 16 else floori(selected / 4.)
 	route.clear()
 	if zone <= d.boat and selected != current():
 		route = river.route.plot(river, location(selected))
@@ -177,6 +185,9 @@ func update_detail():
 	for node in detail.get_children():
 		detail.remove_child(node)
 		node.queue_free()
+	if selected >= 16:
+		boss_card(selected - 16)
+		return
 	var z := floori(selected / 4.)
 	var i := hole(selected)
 	var locked: bool = z > d.boat
@@ -263,15 +274,85 @@ func update_detail():
 	)
 
 
+func boss_card(z: int):
+	var locked: bool = z > d.boat
+	var won: bool = d.boss_parts.has(z)
+	var ready: bool = main.game.boss_ready(z)
+	var here := river.at_pool(z)
+	portrait(detail, Progress.PORTRAITS[z], 0, 4, 155, 108, locked).guardian = z
+	label(
+		detail,
+		River.COVES[z] + "   •   Guardian",
+		180,
+		4,
+		520,
+		32,
+		20,
+		REGION[z],
+		true,
+		HORIZONTAL_ALIGNMENT_LEFT
+	)
+	label(detail, Progress.BOSSES[z], 180, 34, 500, 46, 36, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var status: String = "Earn the " + Progress.PARTS[z]
+	if locked:
+		status = "Requires the " + Stock.BOATS[z]
+	elif won:
+		status = Progress.PARTS[z] + " earned on day %d" % d.boss_parts[z]
+	elif not ready:
+		status = "Escaped today. Sleep to try again."
+	label(detail, status, 180, 83, 560, 36, 20, TEAL, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(detail, "One attempt per day", 677, 28, 321, 37, 22, INK, true)
+	if not locked:
+		label(
+			detail,
+			"At the cove" if here else "%d m by boat" % roundi(River.Route.distance(route)),
+			677,
+			68,
+			321,
+			37,
+			19,
+			MUTED
+		)
+	button(
+		detail,
+		"View boats" if locked else ("View guardian" if here else "Row to cove"),
+		1020,
+		37,
+		274,
+		67,
+		activate,
+		GOLD,
+		26,
+		28
+	)
+	label(
+		detail,
+		"Stars mark guardian coves    •    Press E at the pool to meet the guardian",
+		0,
+		123,
+		1296,
+		30,
+		17,
+		MUTED
+	)
+
+
 func activate():
 	if main.panel != "map" or main.ui.lesson:
 		return
-	var z := floori(selected / 4.)
+	var z := selected - 16 if selected >= 16 else floori(selected / 4.)
 	var i := hole(selected)
 	if z > d.boat:
 		main.ui.last_tab = Stock.GEAR
 		main.ui.last_card = 2 + z
 		main.open("shop")
+	elif selected >= 16:
+		main.open("water")
+		if river.at_pool(z):
+			main.challenge()
+		else:
+			river.waypoint = 12 + z
+			main.toggle_row()
 	elif current() == selected:
 		river.waypoint = -1
 		main.open("water")
@@ -286,6 +367,9 @@ func activate():
 
 
 func guide():
+	if selected >= 16:
+		activate()
+		return
 	if main.panel != "map" or main.ui.lesson or hole(selected) < 0 or floori(selected / 4.) > d.boat:
 		return
 	river.waypoint = hole(selected)
@@ -311,9 +395,9 @@ func key(code: Key):
 		KEY_M:
 			main.back()
 		KEY_LEFT, KEY_UP:
-			select(posmod(selected - 1, 16), true)
+			select(posmod(selected - 1, 20), true)
 		KEY_RIGHT, KEY_DOWN:
-			select((selected + 1) % 16, true)
+			select((selected + 1) % 20, true)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			activate()
 		KEY_R:
@@ -470,6 +554,17 @@ func draw_points():
 	draw_route()
 	var named: Array[int] = []
 	var occupied: Array[Rect2] = [Rect2(player - Vector2.ONE * 21, Vector2.ONE * 42)]
+	for z in 4:
+		var p := markers[16 + z] * zoom + offset
+		occupied.append(Rect2(p - Vector2.ONE * 23, Vector2.ONE * 46))
+		var focus := selected == 16 + z or hovered == 16 + z
+		overlay.draw_circle(p, 27 if focus else 22, INK, true, -1, true)
+		overlay.draw_circle(
+			p, 24 if focus else 19, SEA if d.boss_parts.has(z) else CORAL, true, -1, true
+		)
+		overlay.draw_texture_rect(
+			preload("res://art/star.svg"), Rect2(p - Vector2.ONE * 16, Vector2.ONE * 32), false
+		)
 	for id in 16:
 		var p := markers[id] * zoom + offset
 		occupied.append(Rect2(p - Vector2.ONE * 18, Vector2.ONE * 36))

@@ -9,7 +9,7 @@ const LINES := [
 	"Every morning the big boats sail past my window.\nEvery morning I wish I could go with them.",
 	"Last night I dreamed I was fishing on the open sea.\nI hooked a fish as long as my boat!",
 	"I love my little skiff. But one wave out there\nand I’d be swimming home.",
-	"Pip says we can build the Tide Runner for %d coins.\nI’ll sell my catch until I can set sail, too."
+	"Pip needs %d coins and a Heartwood Keel.\nThey say Briarfin guards one in Mossbell Hollow."
 ]
 var main
 var lake

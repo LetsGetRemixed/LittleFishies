@@ -170,6 +170,7 @@ func run():
 	for id in range(180, 190):
 		g.land(specimen(id))
 	g.upgrade("house")
+	d.boss_parts = {0:1, 1:1, 2:1}
 	for tab in range(4):
 		for i in range(6):
 			var item := g.shop_item(tab, i)

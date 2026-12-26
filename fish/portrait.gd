@@ -45,6 +45,12 @@ var nose: float
 var root: float
 var arch: float
 
+const GUARDIAN_COLORS := [
+	["225047","4ba86b","ffcd51"], ["7d3036","f46136","ffe771"],
+	["424297","8c79e4","72f7e6"], ["33245e","674eb7","ff90cf"]
+]
+var guardian := -1
+
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -58,6 +64,9 @@ func _draw() -> void:
 	shape = f.shape
 	pattern = f.pattern
 	var palette: Array = PALETTE[f.palette]
+	if guardian>=0:
+		palette=GUARDIAN_COLORS[guardian]
+		pattern=[C.SCALE,C.TIGER,C.DIAMOND,C.STAR][guardian]
 	shadow = Color(palette[0])
 	scales = Color(palette[1])
 	accent = Color(palette[2])
@@ -84,6 +93,14 @@ func _draw() -> void:
 		_marks()
 		_face()
 	_wing()
+	if guardian>=0 and not silhouette:
+		var base := _at(.24,-.9)
+		var crown := PackedVector2Array()
+		for v in [Vector2(-20,1),Vector2(-26,-27),Vector2(-10,-16),Vector2(0,-36),Vector2(10,-16),Vector2(26,-27),Vector2(20,1)]:
+			crown.append(base+v)
+		_patch(crown,Color("ffce4e"))
+		draw_circle(base+Vector2(0,-12),5,shadow)
+		draw_circle(base+Vector2(0,-13),3,accent)
 
 func _patch(path: PackedVector2Array, pigment: Color, width := 2.7) -> void:
 	draw_colored_polygon(path, SILHOUETTE if silhouette else pigment)

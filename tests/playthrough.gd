@@ -182,6 +182,7 @@ func run():
 	fishery.sell(-1)
 	check(d.coins == total and d.basket.is_empty() and d.book.size() == count, "Basket sale & book")
 	fishery.open("shop")
+	d.boss_parts = {0:1, 1:1, 2:1}
 	fishery.improve("boat")
 	fishery.sail(1)
 	check(d.coins == total - 160 and fishery.lake.area == 1, "Boat purchase and travel")

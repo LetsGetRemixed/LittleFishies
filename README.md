@@ -16,7 +16,20 @@ To edit the game, import **project.godot** into Godot and press **F5**. The main
 
 [Watch the 24-second opening](docs/beyond-willow-cove.mp4) or start a new adventure in an empty slot under **Save files**. Each new adventure starts with the fisher’s dream of the open sea. Press **P** to pause, **Space** to advance or **Esc** to skip the story. Continuing a finished introduction takes you straight back to the game.
 
-The first goal is to save **160 coins** for the **Tide Runner**. Select the goal above the water to find the boat at Pip’s shop. Once it’s built, use **Travel** to visit Sunset Shoals or row toward the striped lighthouse at the mouth of the river and choose **Sail to Sunset Shoals**.
+The first goal is to earn the **Heartwood Keel** and save **160 coins** for the **Tide Runner**. Select the goal above the water to find the boat at Pip’s shop. Once it’s built, use **Travel** to visit Sunset Shoals or row toward the striped lighthouse at the mouth of the river and choose **Sail to Sunset Shoals**.
+
+## River guardians
+
+Press **M**, choose a star and select **Row to cove**. Follow the guidance into the side channel and press **E** at the crown to read the rules. The camera swings alongside the skiff. Watch the guardian breach and tow you around the pool. Successful pulls bring it closer, and missed cues let it surge away. **Cast** commits the attempt immediately. Beat three rounds before losing all three points of line strength. Leaving or quitting during a fight counts as a loss. Sleep at home to retry the next game day. Each guardian can be caught once per save. Its map star records your trophy separately from the ordinary fish book.
+
+| Cove | Guardian | Challenge | Reward |
+| --- | --- | --- | --- |
+| Mossbell Hollow | Briarfin | Reel in the shrinking green window | Heartwood Keel |
+| Ember Inlet | Sunflare Marlin | Counter each pull with the opposite direction | Sunsteel Rudder |
+| Echo Lagoon | Chorus Veil | Remember and repeat the tugs | Echo Compass |
+| Astral Basin | Nova Leviathan | Time a pull, counter surges, then reverse the sequence | Nova Lens, worth 20% more on future catches |
+
+Use Space to reel and A/D or the arrows to pull. Mouse buttons on screen work too. Auto-reel gives longer timers for guardians. The first three parts are required alongside coins at Pip’s shop. Existing boats stay unlocked.
 
 Lessons appear the first time you use each feature. The first manual bite waits for you and reeling pauses while you read. **Skip tips** turns off future lessons for that adventure. Open **Fishing guide** from the menu to read any lesson again.
 
@@ -152,6 +165,7 @@ godot --headless --script res://tests/playthrough.gd
 godot --headless --script res://tests/controls.gd
 godot --headless --script res://tests/story.gd
 godot --headless --script res://tests/travel.gd
+godot --headless --script res://tests/boss.gd
 godot --script res://tests/travel_preview.gd
 godot --script res://tests/opening_preview.gd
 godot --script res://tests/cottage_preview.gd

@@ -3,6 +3,30 @@ const Route = preload("res://world/river_route.gd")
 
 # Chart coordinates are world X,Z. Upstream is negative Z.
 const LENGTH := 108.0
+const COVES := ["Mossbell Hollow", "Ember Inlet", "Echo Lagoon", "Astral Basin"]
+const BENDS := [42., 144., 249., 360.]
+const SIDES := [-1, 1, 1, 1]
+const ARENA_RADIUS := 7.0
+
+static func pool(z:int) -> Vector2:
+	return Vector2(31. * SIDES[z], -BENDS[z])
+
+static func bank(s:float, side:int) -> float:
+	var z := clampi(floori(s / LENGTH), 0, 3)
+	var normal := center(s) + side * width(s)
+	# Alternate shallow scallops and longer sweeps independently on each shore.
+	# Fade them at the gate floats so the full width remains marked.
+	var ripple := .5 + .5 * sin(.32*s + side*1.8 + sin(.13*s))
+	var inlet := 1. + sin(.153*s + side*1.5 + .8*cos(.051*s))
+	var margin := smoothstep(0., 8., minf(fposmod(s,LENGTH), LENGTH-fposmod(s,LENGTH)))
+	var edge := normal + side*margin*smoothstep(0.,12.,s)*(.86*ripple + 1.78*inlet*inlet*.5)
+	if side != SIDES[z]: return edge
+	var distance := absf(s-BENDS[z])
+	var t := 1. - smoothstep(6., 17., distance)
+	return lerpf(edge, side * (45. - .021*distance*distance), t)
+
+func at_pool(z:int) -> bool:
+	return pos.distance_to(pool(z)) <= ARENA_RADIUS
 const START := -13.0
 const END := 429.0
 const HOLES := [
@@ -49,22 +73,19 @@ var dirty := false
 var autosave := 0.0
 var route := Route.new()
 var course := PackedVector2Array()
-var objective := Vector2.INF
-var objective_name := ""
 var waypoint := -1:
 	set(value):
 		waypoint = value
-		objective = Vector2.INF
-		objective_name = ""
 		course.clear()
 
 func bearing_point() -> Vector2:
-	var destination := location(waypoint) if waypoint >= 0 else objective
+	var destination := pool(waypoint-12) if waypoint >= 12 else location(waypoint)
 	# Sample a few metres ahead, refreshing the path as the boat moves.
-	if course.is_empty() or pos.distance_to(course[0]) > 2.:
+	var cove := waypoint >= 12
+	if course.is_empty() or pos.distance_to(course[0]) > (1. if cove else 2.):
 		course = route.plot(self,destination)
 	for point_on_route in course:
-		if pos.distance_to(point_on_route) > 7.:
+		if pos.distance_to(point_on_route) > (4. if cove else 7.):
 			return point_on_route
 	return destination
 
@@ -114,7 +135,7 @@ static func zone_at(p:Vector2) -> int:
 
 func gap(p:Vector2) -> float:
 	var s := -p.y
-	var distance := minf(minf(s-START,END-s),width(s)-absf(p.x-center(s)))
+	var distance := minf(minf(s-START,END-s),minf(p.x-bank(s,-1),bank(s,1)-p.x))
 	for a in ISLANDS:
 		if absf(s-a[0]) < 16:
 			distance = minf(distance, p.distance_to(point(a[0],a[1])) - a[2])

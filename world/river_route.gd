@@ -9,7 +9,7 @@ var slip := Vector2.INF
 func prepare(river):
 	if not grid.region.has_area() or river.slip != slip:
 		slip = river.slip
-		grid.region = Rect2i(-36, -int(river.END), 73, int(river.END - river.START) + 1)
+		grid.region = Rect2i(-45, -int(river.END), 91, int(river.END - river.START) + 1)
 		grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 		grid.update()
 		for y in range(grid.region.position.y, grid.region.end.y):

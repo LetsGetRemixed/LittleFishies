@@ -123,27 +123,30 @@ func _draw():
 		roundel(p, rng.randf_range(.36, 1.02), Color("ffefd434"))
 
 
+func edge(s: float, side: int, inset := 0.) -> Vector2:
+	return project(Vector2(River.bank(s,side)-side*inset,-s))
+
 func waterway():
 	# Each cross section uses the same centerline and banks as the collision model.
 	for side in [-1, 1]:
 		var bank := PackedVector2Array()
 		for s in range(-24, 430):
-			bank.append(point(s, River.width(s) * side))
+			bank.append(edge(s,side))
 		draw_polyline(bank, Color("69533a50"), 23, true)
 		draw_polyline(bank, Color("ffda90"), 18, true)
 		draw_polyline(bank, CREAM, 7, true)
 	for s in range(-25, 429):
-		var a := point(s, -River.width(s))
-		var b := point(s, River.width(s))
-		var c := point(s + 1, River.width(s + 1))
-		var d := point(s + 1, -River.width(s + 1))
+		var a := edge(s,-1)
+		var b := edge(s,1)
+		var c := edge(s+1,1)
+		var d := edge(s+1,-1)
 		draw_colored_polygon(PackedVector2Array([a, b, c, d]), mix_at(DEEP, a.x))
 	for side in [-1, 1]:
 		var bank := PackedVector2Array()
 		var lapping := PackedVector2Array()
 		for s in range(-25, 430):
-			bank.append(point(s, (River.width(s) - 1.) * side))
-			lapping.append(point(s, (River.width(s) - 3. - sin(s * .47) * .65) * side))
+			bank.append(edge(s,side,1.))
+			lapping.append(edge(s,side,3.+sin(s*.47)*.65))
 		draw_polyline(bank, Color("98f3deaf"), 10, true)
 		draw_polyline(lapping, Color("acffef78"), 2.5, true)
 	for i in 300:
@@ -210,8 +213,10 @@ func tree(p: Vector2, h: float, area: int, pine: bool):
 
 
 func bridge(s: float):
-	var p := point(s)
-	var half := River.width(s) * 4.38 + 6
+	var west := edge(s,-1)
+	var east := edge(s,1)
+	var p := west.lerp(east,.5)
+	var half := west.distance_to(east)*.5 + 6
 	plank(p - Vector2(6, half), 12, half * 2, Color("e8ac5e"), 2.)
 	for i in range(0, int(half) * 2, 7):
 		line(p + Vector2(-6, i - half), p + Vector2(6, i - half), OAK, 1.55)

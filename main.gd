@@ -8,9 +8,6 @@ const Leap = preload("res://world/leap.gd")
 const Fight = preload("res://fish/fight.gd")
 const HUD = preload("res://ui/hud.gd")
 const Wave = preload("res://ui/wave.gd")
-const Outings = preload("res://world/outings.gd")
-const Friends = preload("res://world/river_friends.gd")
-const Journal = preload("res://ui/river_journal.gd")
 const RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1280, 720),
 	Vector2i(1440, 810),
@@ -26,9 +23,6 @@ var guiding := false
 var map_from_row := false
 var leap: Leap
 var game := Progress.new()
-var outings := Outings.new(game, river)
-var friends := Friends.new()
-var journal: Journal
 var ui := HUD.new()
 var d: Dictionary
 var panel := "water"
@@ -43,6 +37,7 @@ var last_sale := 0
 var basket_from_shop := false
 var sound := AudioStreamPlayer.new()
 var ambience := AudioStreamPlayer.new()
+var river_audio := preload("res://world/river_audio.gd").new()
 var tests := false
 var dev_return := "water"
 
@@ -53,8 +48,6 @@ func _ready():
 	game.boot()
 	d = game.data
 	add_child(lake)
-	lake.add_child(friends)
-	friends.populate(outings)
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	canvas.add_child(ui)
@@ -63,6 +56,8 @@ func _ready():
 	ui.d = d
 	add_child(sound)
 	add_child(ambience)
+	add_child(river_audio)
+	river_audio.setup(lake, ambience)
 	ambience.stream = preload("res://art/lake.wav")
 	ambience.volume_db = -10
 	if not tests:
@@ -77,6 +72,7 @@ func apply_audio():
 	var bus := AudioServer.get_bus_index("Master")
 	AudioServer.set_bus_volume_db(bus, linear_to_db(vol) if vol > 0.0 else -80.0)
 	ambience.stream_paused = d.muted
+	river_audio.set_muted(d.muted or tests)
 	if d.muted:
 		sound.stop()
 
@@ -294,6 +290,9 @@ func debug_ok() -> bool:
 
 
 func back():
+	if panel == "boss":
+		ui.battle.leave()
+		return
 	if panel == "title":
 		return
 	elif panel == "map" and map_from_row:
@@ -334,10 +333,6 @@ func toggle_dev():
 
 
 func _unhandled_input(event: InputEvent):
-	if journal:
-		if event is InputEventKey and event.pressed and not event.echo:
-			journal.key(event.keycode)
-		return
 	if panel == "intro":
 		if event is InputEventKey and event.is_pressed() and not event.is_echo():
 			if event.keycode == KEY_F11:
@@ -361,9 +356,6 @@ func _unhandled_input(event: InputEvent):
 	if not event.is_pressed() or event.is_echo():
 		return
 	if event is InputEventKey:
-		if event.keycode == KEY_J:
-			show_journal()
-			return
 		if event.keycode == KEY_ESCAPE:
 			back()
 			return
@@ -372,6 +364,9 @@ func _unhandled_input(event: InputEvent):
 			return
 		if panel == "map":
 			ui.travel.key(event.keycode)
+			return
+		if panel == "boss":
+			ui.battle.key(event.keycode)
 			return
 		if event.keycode in [KEY_F1, KEY_QUOTELEFT, KEY_ASCIITILDE]:
 			toggle_dev()
@@ -395,7 +390,10 @@ func _unhandled_input(event: InputEvent):
 				KEY_H:
 					open("home")
 				KEY_E:
-					dock_home()
+					if lake.afloat and river.at_pool(d.zone):
+						challenge()
+					else:
+						dock_home()
 	if (
 		(event is InputEventKey and event.keycode == KEY_SPACE)
 		or (
@@ -464,35 +462,10 @@ func lose(hint: String):
 	open("lost")
 
 
-func show_journal():
-	if journal or entry or ui.lesson or stage != "idle" or panel not in ["water","home"]:
-		return
-	guiding = false
-	if river.rowing:
-		river.stop()
-	journal = Journal.new()
-	ui.hide()
-	ui.add_sibling(journal)
-	journal.setup(self)
-
-
-func close_journal():
-	journal.queue_free()
-	journal = null
-	ui.show()
-	ui.draw_menu()
-
-
-func start_outing(zone: int, bottle: bool):
-	if d.casts >= Progress.DAY_LENGTH or zone > d.boat:
-		return
-	close_journal()
-	if panel == "home":
-		open("water")
-	if not river.rowing:
-		toggle_row()
-	outings.track(zone, bottle)
-	ui.update_river()
+func challenge():
+	if panel == "water" and stage == "idle" and lake.afloat and river.at_pool(d.zone) and d.zone <= d.boat:
+		river.waypoint = -1
+		open("boss")
 
 
 func can_dock() -> bool:
@@ -580,6 +553,8 @@ func navigate(dt:float):
 	if lake.area != d.zone:
 		lake.set_zone(d.zone, d.casts)
 		ui.check_voyage()
+	if river.waypoint >= 12 and river.at_pool(river.waypoint-12):
+		river.waypoint = -1
 	if river.waypoint >= 0 and river.waypoint == river.spot:
 		river.waypoint = -1
 	if river.spot >= 0 and not d.explored.has(river.spot):
@@ -590,10 +565,6 @@ func navigate(dt:float):
 	elif river.dirty and river.autosave >= 4.:
 		river.record(d)
 		game.save()
-	var notice := outings.approach()
-	if not notice.is_empty():
-		effect(false, 1.58)
-		ui.outing_notice(notice)
 	ui.update_river()
 
 
@@ -603,16 +574,13 @@ func _notification(what:int):
 
 
 func _process(delta: float):
-	if journal or ui.lesson or (not DisplayServer.window_is_focused() and not tests):
+	if ui.lesson or (not DisplayServer.window_is_focused() and not tests):
 		return
 	delta = minf(.06, delta)
 	if stage == "idle":
 		if river.rowing and not entry:
 			navigate(delta)
-		friends.update(delta)
-		lake.has_ducklings = river.rowing and outings.kids(d.zone) > 0
 		return
-	friends.hide()
 	timer += delta
 	match stage:
 		"casting":
